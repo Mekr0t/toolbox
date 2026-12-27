@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release') {
+        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -103,11 +103,17 @@ foreach ($module in Get-ChildItem (Join-Path $root 'src') -Filter *.ps1 | Sort-O
 # BaseUrl is a folder, so the real Get-RemoteText reads it off disk -- no
 # override, and no divergence between what is tested and what ships.
 
+# Preflight itself relaunches, so only the function headless mode needs.
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'src\00-Preflight.ps1'), [ref]$null, [ref]$null)
+. ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Resolve-ToolboxPath' }, $true).Extent.Text))
+
 Write-Host "Toolbox smoke test: $Group" -ForegroundColor Cyan
 
 $CheckGroup = 'setup'   # every group needs the manifest
 Check 'manifest loads' {
     $Toolbox.Manifest = Get-ToolboxManifest
+    $script:Catalog = $Toolbox.Manifest
     @($Toolbox.Manifest.apps).Count -gt 0
 }
 
@@ -126,7 +132,8 @@ Check 'every named element exists' {
                         'AppsCount','BtnTweakApply','BtnTweakUndo','BtnTweaksNone','TweaksCount',
                         'BtnRunScripts','BtnScriptsNone','ScriptsCount','LogBox','BtnClearLog',
                         'StatusText','Bar','BtnCancel','BtnClose',
-                        'HistoryList','HistoryEmpty','BtnRestore','BtnHistoryRefresh')) {
+                        'HistoryList','HistoryEmpty','BtnRestore','BtnHistoryRefresh',
+                        'BtnUpdate','BtnSelectUpdates','Reinstall','BtnImport','BtnExport','BtnRetry','RestartPending')) {
         if (-not $script:window.FindName($name)) { $missing += $name }
     }
     if ($missing) { throw "missing: $($missing -join ', ')" }
@@ -275,7 +282,7 @@ Check 'headless: list mode needs no elevation' {
 }
 
 Check 'headless: preset resolves and runs in order' {
-    $r = Invoke-BuiltScript @{ TOOLBOX_PRESET = 'minimal'; TOOLBOX_DRYRUN = '1' }
+    $r = Invoke-BuiltScript @{ TOOLBOX_PRESET = 'minimal'; TOOLBOX_DRYRUN = '1'; TOOLBOX_REINSTALL = '1' }
     if ($r.ExitCode -ne 0) { throw "exit $($r.ExitCode): $($r.Output)" }
     if ($r.Output -notmatch 'DRY RUN')            { throw 'dry-run banner missing' }
     if ($r.Output -notmatch 'would install')      { throw 'no install actions planned' }
@@ -288,7 +295,7 @@ Check 'headless: preset resolves and runs in order' {
 }
 
 Check 'headless: unknown id warns and exits 2' {
-    $r = Invoke-BuiltScript @{ TOOLBOX_APPS = 'vscode,definitely-not-real'; TOOLBOX_DRYRUN = '1' }
+    $r = Invoke-BuiltScript @{ TOOLBOX_APPS = 'vscode,definitely-not-real'; TOOLBOX_DRYRUN = '1'; TOOLBOX_REINSTALL = '1' }
     if ($r.ExitCode -ne 2)                  { throw "expected exit 2, got $($r.ExitCode)" }
     if ($r.Output -notmatch 'unknown id')   { throw 'no warning for the bad id' }
     if ($r.Output -notmatch 'would install'){ throw 'the valid id was dropped too' }
@@ -411,12 +418,25 @@ Check 'installed detection matches whole words only' {
     if (-not $ff.Installed)     { throw 'Firefox was not matched' }
     if ($ff.Version -ne '154.0'){ throw "version not captured: '$($ff.Version)'" }
 
+    # a name that ends in a symbol
+    $npp = @([pscustomobject]@{ Name = 'Notepad++ (64-bit x64)'; Version = '8.9.7' })
+    if (-not (Test-AppInstalled -App @{ id='npp'; name='Notepad++' } -Index $npp).Installed) { throw 'Notepad++ was not matched' }
+
     # a catalog name longer than the ARP name needs an override, and gets one
     if ((Test-AppInstalled -App @{ id='n'; name='Node.js LTS' } -Index $index).Installed) {
         throw 'Node.js LTS should not match Node.js unaided'
     }
     if (-not (Test-AppInstalled -App @{ id='n'; name='Node.js LTS'; detect=@{ name='^Node' } } -Index $index).Installed) {
         throw 'detect.name override did not match'
+    }
+
+    # The help pack is listed first and has another version.
+    $office = Get-CatalogItem 'apps' 'libreoffice'
+    $help = [pscustomobject]@{ Name = 'LibreOffice 26.8 Help Pack (Slovak)'; Version = '26.8.3.2' }
+    if ((Test-AppInstalled -App $office -Index @($help)).Installed) { throw 'the help pack counts as LibreOffice' }
+    foreach ($name in 'LibreOffice 26.8.4.1', 'LibreOffice') {
+        $state = Test-AppInstalled -App $office -Index @($help, [pscustomobject]@{ Name = $name; Version = '26.8.4.1' })
+        if ($state.Version -ne '26.8.4.1') { throw "$name was not matched: '$($state.Version)'" }
     }
 
     # detect.command, for things that never reach Add/Remove Programs
@@ -459,6 +479,8 @@ Check 'headless: short listing is names only' {
 Write-Host ''
 . (Join-Path $PSScriptRoot 'regression.ps1')
 . (Join-Path $PSScriptRoot 'history-tests.ps1')
+$CheckGroup = 'apps'
+. (Join-Path $PSScriptRoot 'app-tests.ps1')
 . (Join-Path $PSScriptRoot 'release-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {

@@ -105,5 +105,15 @@
       { "type": "winget", "id": "QL-Win.QuickLook" },
       { "type": "choco",  "id": "quicklook" }
     ]
+  },
+  {
+    "id": "cpu-z",
+    "name": "CPU-Z",
+    "category": "Utilities",
+    "description": "What processor, board and memory are in here",
+    "install": [
+      { "type": "winget", "id": "CPUID.CPU-Z" },
+      { "type": "choco",  "id": "cpu-z" }
+    ]
   }
 ]

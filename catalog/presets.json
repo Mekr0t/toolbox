@@ -42,5 +42,33 @@
     ],
     "tweaks": [],
     "scripts": []
+  },
+  {
+    "id": "privacy",
+    "name": "Privacy",
+    "apps":    ["firefox", "bitwarden"],
+    "tweaks":  ["disable-telemetry", "disable-advertising-id", "disable-activity-history", "disable-tailored-experiences", "disable-web-search", "disable-copilot", "disable-recall"],
+    "scripts": []
+  },
+  {
+    "id": "office",
+    "name": "Office PC",
+    "apps":    ["firefox", "libreoffice", "thunderbird", "sumatrapdf", "7zip", "bitwarden", "everything"],
+    "tweaks":  ["show-file-extensions", "no-forced-restart"],
+    "scripts": []
+  },
+  {
+    "id": "laptop",
+    "name": "Laptop",
+    "apps":    ["firefox", "7zip", "powertoys", "bitwarden", "tailscale", "hwinfo"],
+    "tweaks":  ["show-file-extensions", "disable-gamedvr", "no-forced-restart"],
+    "scripts": []
+  },
+  {
+    "id": "technician",
+    "name": "Technician",
+    "apps":    ["7zip", "notepadplusplus", "everything", "sysinternals", "crystaldiskinfo", "crystaldiskmark", "cpu-z", "hwinfo", "windirstat", "bcuninstaller", "rufus", "ventoy"],
+    "tweaks":  ["show-file-extensions", "show-hidden-files"],
+    "scripts": []
   }
 ]

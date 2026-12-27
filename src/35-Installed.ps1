@@ -69,7 +69,8 @@ function Test-AppInstalled {
     if (-not $pattern) {
         $name = '' + (Get-ItemProp $App 'name' '')
         if (-not $name) { return @{ Installed = $false; Version = '' } }
-        $pattern = '\b' + [regex]::Escape($name) + '\b'
+        # Not \b: it needs a word character at the edge, and Notepad++ has none.
+        $pattern = '(?<!\w)' + [regex]::Escape($name) + '(?!\w)'
     }
 
     $hit = $Index | Where-Object { $_.Name -match $pattern } | Select-Object -First 1
@@ -78,8 +79,9 @@ function Test-AppInstalled {
 }
 
 function Get-DetectedState {
-    <#  Installed or not, one value per app. $null when it cannot be told. #>
-    param([object[]] $Apps)
+    <#  Installed or not, one value per app. $null when it cannot be told.
+        Versions of installed apps are put into -Versions by app id. #>
+    param([object[]] $Apps, [hashtable] $Versions)
     $index = Get-InstalledIndex
     $appx = $null
     $noAppx = $false
@@ -88,8 +90,23 @@ function Get-DetectedState {
     }
     , @(foreach ($app in $Apps) {
         if ($noAppx -and (Get-ItemProp (Get-ItemProp $app 'detect' $null) 'appx' $null)) { $null }
-        else { [bool](Test-AppInstalled -App $app -Index $index -AppxIndex $appx).Installed }
+        else {
+            $state = Test-AppInstalled -App $app -Index $index -AppxIndex $appx
+            if ($null -ne $Versions -and $state.Installed) { $Versions[[string]$app.id] = [string]$state.Version }
+            [bool]$state.Installed
+        }
     })
+}
+
+function Test-RestartPending {
+    # Windows' own markers, read only. PendingFileRenameOperations is too noisy.
+    param([string[]] $Keys = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'))
+    foreach ($key in $Keys) {
+        if (Test-Path -LiteralPath $key -ErrorAction SilentlyContinue) { return $true }
+    }
+    $false
 }
 
 function Update-InstalledState {

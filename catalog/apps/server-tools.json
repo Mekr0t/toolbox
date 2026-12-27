@@ -13,7 +13,7 @@
     "id": "winfsp",
     "name": "WinFsp",
     "category": "Server",
-    "description": "Filesystem driver SSHFS-Win needs - install this first",
+    "description": "Filesystem driver that SSHFS-Win needs",
     "install": [
       { "type": "winget", "id": "WinFsp.WinFsp" }
     ]
@@ -22,7 +22,8 @@
     "id": "sshfs-win",
     "name": "SSHFS-Win",
     "category": "Server",
-    "description": "Mount a server directory as a drive letter (needs WinFsp)",
+    "description": "Mount a server directory as a drive letter (adds WinFsp)",
+    "requires": ["winfsp"],
     "install": [
       { "type": "winget", "id": "SSHFS-Win.SSHFS-Win" }
     ]

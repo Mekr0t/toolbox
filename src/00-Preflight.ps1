@@ -48,6 +48,12 @@ $Toolbox.LogFile   = Join-Path $Toolbox.DataDir ('toolbox-{0}.log' -f (Get-Date 
 #   $env:TOOLBOX_HISTORY='1'                              list recorded operations
 #   $env:TOOLBOX_RESTORE='last'                           restore one (or an id)
 #   $env:TOOLBOX_RESTORE_APPS='1'                         including its apps
+#   $env:TOOLBOX_UPDATES='1'                              list apps with updates
+#   $env:TOOLBOX_ACTION='update'                          update apps / a preset
+#   $env:TOOLBOX_REINSTALL='1'                            do not skip installed apps
+#   $env:TOOLBOX_RETRY='last'                             redo what failed (or an id)
+#   $env:TOOLBOX_IMPORT='list.json'                       use your own list
+#   $env:TOOLBOX_EXPORT='list.json'                       save the installed apps
 
 $Toolbox.Preset   = $env:TOOLBOX_PRESET
 $Toolbox.AppIds   = $env:TOOLBOX_APPS
@@ -58,16 +64,72 @@ $Toolbox.DryRun   = ($env:TOOLBOX_DRYRUN -eq '1')
 $Toolbox.KeepOpen = ($env:TOOLBOX_KEEPOPEN -eq '1')
 $Toolbox.Restore  = $env:TOOLBOX_RESTORE
 $Toolbox.RestoreApps = ($env:TOOLBOX_RESTORE_APPS -eq '1')
+$Toolbox.Reinstall = ($env:TOOLBOX_REINSTALL -eq '1')
+$Toolbox.Retry    = $env:TOOLBOX_RETRY
+$Toolbox.Import   = $env:TOOLBOX_IMPORT
+$Toolbox.Export   = $env:TOOLBOX_EXPORT
+$Toolbox.Updates  = ($env:TOOLBOX_UPDATES -eq '1')
+$Toolbox.History  = ($env:TOOLBOX_HISTORY -eq '1')
 
 # '1' or 'full' = ids, categories and install state; 'short' = names only.
 $Toolbox.ListStyle = if ($env:TOOLBOX_LIST) { $env:TOOLBOX_LIST.ToLower() } else { '' }
 
-$Toolbox.Mode =
-    if     ($env:TOOLBOX_HISTORY -eq '1') { 'history' }
-    elseif ($Toolbox.ListStyle -and $Toolbox.ListStyle -ne '0') { 'list' }
-    elseif ($Toolbox.Restore) { 'restore' }
-    elseif ($Toolbox.Preset -or $Toolbox.AppIds -or $Toolbox.TweakIds -or $Toolbox.ScriptIds) { 'headless' }
+function Get-RunMode {
+    param([hashtable] $Config)
+    if     ($Config.History) { 'history' }
+    elseif ($Config.ListStyle -and $Config.ListStyle -ne '0') { 'list' }
+    elseif ($Config.Updates) { 'updates' }
+    elseif ($Config.Export)  { 'export' }
+    elseif ($Config.Restore) { 'restore' }
+    elseif ($Config.Retry)   { 'retry' }
+    elseif ($Config.Preset -or $Config.AppIds -or $Config.TweakIds -or $Config.ScriptIds -or $Config.Import) { 'headless' }
     else   { 'gui' }
+}
+$Toolbox.Mode = Get-RunMode $Toolbox
+
+function Get-ModeProblem {
+    # -> why the variables cannot be used together, or nothing
+    param([hashtable] $Config, [bool] $ActionSet)
+    if ($Config.Action -notin 'install', 'uninstall', 'update') { return 'Invalid TOOLBOX_ACTION. Use install, uninstall or update.' }
+    # These two have always ignored every other variable, and change nothing.
+    if ($Config.Mode -in 'history', 'list') { return }
+
+    if ($Config.Mode -in 'updates', 'export', 'restore', 'retry') {
+        $names = [ordered]@{
+            Preset = 'TOOLBOX_PRESET'; AppIds = 'TOOLBOX_APPS'; TweakIds = 'TOOLBOX_TWEAKS'; ScriptIds = 'TOOLBOX_SCRIPTS'
+            Import = 'TOOLBOX_IMPORT'; Export = 'TOOLBOX_EXPORT'; Restore = 'TOOLBOX_RESTORE'; Retry = 'TOOLBOX_RETRY'
+        }
+        $others = @($names.Keys | Where-Object { $_ -ne $Config.Mode -and $Config[$_] } | ForEach-Object { $names[$_] })
+        if ($ActionSet) { $others += 'TOOLBOX_ACTION' }
+        if ($others) { return "TOOLBOX_$($Config.Mode.ToUpper()) cannot be combined with $($others -join ', ')." }
+        return
+    }
+    if (@($Config.AppIds -split '[,;]' | Where-Object { $_.Trim() -eq 'all' }).Count -and $Config.Action -ne 'update') {
+        return "TOOLBOX_APPS='all' is only valid with TOOLBOX_ACTION='update'."
+    }
+    if ($Config.Action -eq 'update' -and -not ($Config.Preset -or $Config.AppIds -or $Config.Import)) {
+        return "TOOLBOX_ACTION='update' needs TOOLBOX_APPS, TOOLBOX_PRESET or TOOLBOX_IMPORT."
+    }
+    if ($Config.Action -eq 'update' -and ($Config.TweakIds -or $Config.ScriptIds)) {
+        return "TOOLBOX_ACTION='update' cannot be combined with TOOLBOX_TWEAKS or TOOLBOX_SCRIPTS: only apps have updates."
+    }
+}
+
+function Resolve-ToolboxPath {
+    # Relative to the PowerShell location, which is not the process directory.
+    param([string] $Path)
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+}
+
+function Get-PathProblem {
+    # A missing drive or a web address cannot be resolved to a file.
+    param([hashtable] $Paths)
+    foreach ($name in $Paths.Keys) {
+        if (-not $Paths[$name]) { continue }
+        try { [void](Resolve-ToolboxPath $Paths[$name]) }
+        catch { return "$name is not a usable file path: $($_.Exception.GetBaseException().Message)" }
+    }
+}
 
 function Test-ToolboxAdmin {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -88,19 +150,37 @@ function Exit-Toolbox {
     if (Test-OneShotHost) { exit $Code }
 }
 
+function ConvertTo-PSLiteral {
+    <#  Text -> a single-quoted PowerShell string. Everything put into a command
+        text goes through here: PowerShell also ends such a string at U+2018 to
+        U+201B, so doubling the apostrophe alone is not enough. #>
+    param([string] $Text)
+    "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text) + "'"
+}
+
+function ConvertTo-NativeArgument {
+    <#  Text -> one quoted argument of a Windows command line. A backslash is
+        special only in front of a double quote, including the closing one. #>
+    param([string] $Text)
+    '"' + ($Text -replace '(\\*)"', '$1$1\"' -replace '(\\+)\z', '$1$1') + '"'
+}
+
 function Get-EnvCarryOver {
     # Start-Process -Verb RunAs goes through ShellExecute, and the elevated
     # child gets a FRESH environment block -- nothing set in the calling shell
     # survives. So every TOOLBOX_* variable is re-emitted into the command the
-    # elevated process runs.
+    # elevated process runs. A name cannot be quoted there, so only plain ones
+    # are carried over (ASCII by code point: -match would let look-alikes in).
     $seen  = @{}
-    $lines = @("`$env:TOOLBOX_BASE='$($Toolbox.BaseUrl.Replace("'", "''"))'")
+    $lines = @('$env:TOOLBOX_BASE=' + (ConvertTo-PSLiteral $Toolbox.BaseUrl))
     $seen['TOOLBOX_BASE'] = $true
 
-    foreach ($item in Get-ChildItem Env: | Where-Object { $_.Name -like 'TOOLBOX_*' }) {
+    foreach ($item in Get-ChildItem Env: | Where-Object { $_.Name -cmatch '\A[Tt][Oo][Oo][Ll][Bb][Oo][Xx]_[A-Za-z0-9_]+\z' }) {
         if ($seen[$item.Name]) { continue }
-        $value = ('' + $item.Value).Replace("'", "''")
-        $lines += "`$env:$($item.Name)='$value'"
+        $value = '' + $item.Value
+        # The elevated process starts in another folder.
+        if ($item.Name -in 'TOOLBOX_IMPORT', 'TOOLBOX_EXPORT' -and $value) { $value = Resolve-ToolboxPath $value }
+        $lines += '$env:{0}={1}' -f $item.Name, (ConvertTo-PSLiteral $value)
         $seen[$item.Name] = $true
     }
     # A relaunched headless run owns its console window, so hold it open at the
@@ -116,16 +196,23 @@ function Get-ElevatedCommand {
     $prefix = Get-EnvCarryOver
     # ContentBase, so the elevated window runs the release that is running now.
     $url = if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl }
-    if ($File) { "$prefix; & '$($File.Replace("'", "''"))'" }
-    else       { "$prefix; irm '$($url.Replace("'", "''"))' | iex" }
+    if ($File) { "$prefix; & $(ConvertTo-PSLiteral $File)" }
+    else       { "$prefix; irm $(ConvertTo-PSLiteral $url) | iex" }
+}
+
+function Get-ElevatedArguments {
+    param([string] $File)
+    $sta = if ($Toolbox.Mode -eq 'gui') { ' -STA' } else { '' }
+    $command = Get-ElevatedCommand -File $File
+    # After & 'file' the host would turn every failure code into 1.
+    if ($File) { $command += '; exit $LASTEXITCODE' }
+    "-NoProfile -ExecutionPolicy Bypass$sta -NoLogo -Command $(ConvertTo-NativeArgument $command)"
 }
 
 function Restart-ToolboxElevated {
     # Re-launch the same entry point in an elevated PowerShell 5.1 host.
-    $inner = Get-ElevatedCommand -File $PSCommandPath
     $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $sta  = if ($Toolbox.Mode -eq 'gui') { ' -STA' } else { '' }
-    $argl = "-NoProfile -ExecutionPolicy Bypass$sta -NoLogo -Command `"$($inner.Replace('"', '\"'))`""
+    $argl = Get-ElevatedArguments -File $PSCommandPath
 
     try {
         if ($Toolbox.Mode -eq 'gui') {
@@ -153,7 +240,7 @@ function Get-LaunchAction {
     <#  -> 'stay', 'elevated' (RunAs), 'inline' (5.1, same rights) or 'refuse'.
         The relaunched process is Desktop edition, so it can never loop. #>
     param([string] $Mode, [string] $Edition, [bool] $Elevated, [bool] $Sta, [bool] $DryRun)
-    $changes = ($Mode -notin 'list', 'history') -and -not $DryRun
+    $changes = ($Mode -notin 'list', 'history', 'updates', 'export') -and -not $DryRun
     if ($changes -and -not $Elevated) { return 'elevated' }
     if ($Edition -eq 'Core' -and $Mode -ne 'list' -and -not ($Mode -eq 'headless' -and $DryRun)) { return 'inline' }
     if ($Mode -eq 'gui' -and -not $Sta) { if ($DryRun) { return 'refuse' } else { return 'elevated' } }
@@ -172,8 +259,8 @@ function Get-InlineArguments {
     param([string] $Mode, [string] $File, [string] $BaseUrl)
     $sta = if ($Mode -eq 'gui') { ' -STA' } else { '' }
     if (-not $File -and $BaseUrl -notmatch '^https?://') { $File = Join-Path $BaseUrl 'toolbox.ps1' }
-    $entry = if ($File) { "-File `"$File`"" }
-             else { "-Command `"irm '$($BaseUrl.Replace("'", "''"))' | iex`"" }
+    $entry = if ($File) { "-File $(ConvertTo-NativeArgument $File)" }
+             else { "-Command $(ConvertTo-NativeArgument "irm $(ConvertTo-PSLiteral $BaseUrl) | iex")" }
     "-NoProfile -ExecutionPolicy Bypass$sta -NoLogo $entry"
 }
 
@@ -309,15 +396,12 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
 
 # Listing the catalog changes nothing, and a dry run does not either, so
 # neither needs Administrator. Only the GUI needs an STA thread.
-if ($Toolbox.Action -notin 'install','uninstall') {
-    Write-Host 'Invalid TOOLBOX_ACTION. Use install or uninstall.' -ForegroundColor Red
-    Exit-Toolbox 2
-    return
+$problem = Get-ModeProblem -Config $Toolbox -ActionSet ([bool]$env:TOOLBOX_ACTION)
+if (-not $problem -and $Toolbox.Mode -notin 'list', 'history') {
+    $problem = Get-PathProblem @{ TOOLBOX_IMPORT = $Toolbox.Import; TOOLBOX_EXPORT = $Toolbox.Export }
 }
-
-if ($Toolbox.Mode -eq 'restore' -and
-    ($Toolbox.Preset -or $Toolbox.AppIds -or $Toolbox.TweakIds -or $Toolbox.ScriptIds -or $env:TOOLBOX_ACTION)) {
-    Write-Host 'TOOLBOX_RESTORE cannot be combined with a preset, ids or TOOLBOX_ACTION.' -ForegroundColor Red
+if ($problem) {
+    Write-Host $problem -ForegroundColor Red
     Exit-Toolbox 2
     return
 }
@@ -347,7 +431,7 @@ if ($launch -eq 'elevated') {
     return
 }
 
-if ($Toolbox.Mode -notin 'list', 'history' -and -not $Toolbox.DryRun) {
+if ($Toolbox.Mode -notin 'list', 'history', 'updates', 'export' -and -not $Toolbox.DryRun) {
     try { Protect-ToolboxData }
     catch {
         Write-Host "Cannot secure $($Toolbox.DataDir): $($_.Exception.Message)" -ForegroundColor Red

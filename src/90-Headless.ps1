@@ -37,6 +37,14 @@ function Resolve-HeadlessPlan {
     $unknown = @()
     $titles  = @()
 
+    if ($Toolbox.Import) {
+        $list = Read-ListFile -Path (Resolve-ToolboxPath $Toolbox.Import) -Catalog $Toolbox.Manifest
+        Write-Console 'step' ('list: {0}' -f $(if ($list.Name) { $list.Name } else { $Toolbox.Import }))
+        $unknown += $list.Unknown
+        if ($list.Name) { $titles += $list.Name }
+        foreach ($kind in 'apps', 'tweaks', 'scripts') { $wanted[$kind] += @($list[$kind]) }
+    }
+
     foreach ($name in (Split-IdList $Toolbox.Preset)) {
         $preset = @($Toolbox.Manifest.presets) | Where-Object {
             (Get-ItemProp $_ 'id' '') -eq $name -or (Get-ItemProp $_ 'name' '') -eq $name
@@ -55,12 +63,23 @@ function Resolve-HeadlessPlan {
     $wanted.scripts += Split-IdList $Toolbox.ScriptIds
 
     $reverse     = ($Toolbox.Action -eq 'uninstall')
-    $appAction   = if ($reverse) { 'uninstall' } else { 'install' }
+    $appAction   = $Toolbox.Action
     $tweakAction = if ($reverse) { 'untweak' }   else { 'tweak' }
 
     if ($reverse -and @($wanted.scripts).Count) {
         Write-Console 'warn' 'TOOLBOX_ACTION=uninstall: scripts have no inverse, skipping them.'
         $wanted.scripts = @()
+    }
+
+    if ($Toolbox.Action -eq 'update') {
+        if (@($wanted.tweaks).Count -or @($wanted.scripts).Count) {
+            Write-Console 'warn' 'TOOLBOX_ACTION=update: tweaks and scripts cannot be updated, skipping them.'
+            $wanted.tweaks = @()
+            $wanted.scripts = @()
+        }
+        if ($wanted.apps -contains 'all') {
+            $wanted.apps = @($wanted.apps | Where-Object { $_ -ne 'all' }) + @($Toolbox.Manifest.apps | ForEach-Object { $_.id })
+        }
     }
 
     # Apps, then tweaks, then scripts: a personal script usually wants the thing
@@ -84,6 +103,7 @@ function Resolve-HeadlessPlan {
 
     $title = ($titles | Select-Object -Unique) -join ', '
     if ($title -and $reverse) { $title = "Uninstall $title" }
+    if ($title -and $Toolbox.Action -eq 'update') { $title = "Update $title" }
     @{ Plan = $plan; Unknown = $unknown; Title = $title }
 }
 
@@ -212,6 +232,49 @@ function Resolve-RestoreId {
     $null
 }
 
+function Resolve-RetryId {
+    # -> an existing operation id, or $null
+    param([string] $Wanted)
+    if ($Wanted -eq 'last') {
+        $all = @(Get-OperationList | Where-Object { -not $_.unreadable })
+        # What a retry already took over is retried from that retry.
+        $taken = @($all | Where-Object { $_.kind -eq 'run' } | ForEach-Object { $_.sourceId })
+        $op = $all | Where-Object { $taken -notcontains $_.id -and @(Get-RetryActions $_).Count } | Select-Object -First 1
+        if ($op) { return $op.id }
+        return $null
+    }
+    if ((Test-OperationId $Wanted) -and [IO.File]::Exists((Get-OperationPath $Wanted))) { return $Wanted.ToLower() }
+    $null
+}
+
+function Invoke-ToolboxRetry {
+    $id = Resolve-RetryId $Toolbox.Retry
+    if (-not $id) {
+        Write-Console 'err' "No operation to retry matches '$($Toolbox.Retry)'."
+        Write-Console 'dim' "Set `$env:TOOLBOX_HISTORY='1' to list them."
+        return 2
+    }
+    try { $op = Read-Operation $id }
+    catch { Write-Console 'err' "$id cannot be read: $($_.Exception.Message)"; return 1 }
+    if ($op.kind -eq 'restore') {
+        Write-Console 'err' "$id is a restore, which is not retried. Set TOOLBOX_RESTORE to '$($op.sourceId)' to restore again."
+        return 2
+    }
+
+    $Toolbox.Manifest = Get-ToolboxManifest
+    Write-Console 'step' ('Toolbox v{0} retry - {1}  {2}{3}' -f $Toolbox.Version, $id, $op.title,
+        $(if ($Toolbox.DryRun) { '   [DRY RUN - nothing will change]' }))
+    if (-not (Start-ToolboxPlan -Retry @{ Id = $id })) { return 1 }
+    Wait-ToolboxPlan
+    Write-RestartSummary
+
+    if ([int]$Sync.Failed -gt 0) {
+        Write-Console 'warn' ("`nRetry finished with {0} failure(s) - full log: {1}" -f $Sync.Failed, $Toolbox.LogFile)
+        return 1
+    }
+    0
+}
+
 function Invoke-ToolboxRestore {
     $id = Resolve-RestoreId $Toolbox.Restore
     if (-not $id) {
@@ -226,6 +289,7 @@ function Invoke-ToolboxRestore {
         $(if ($Toolbox.DryRun) { '   [DRY RUN - nothing will change]' }))
     if (-not (Start-ToolboxPlan -Restore @{ Id = $id; Apps = [bool]$Toolbox.RestoreApps })) { return 1 }
     Wait-ToolboxPlan
+    Write-RestartSummary
 
     if ([int]$Sync.Failed -gt 0) {
         Write-Console 'warn' ("`nRestore finished with {0} failure(s) - full log: {1}" -f $Sync.Failed, $Toolbox.LogFile)
@@ -234,12 +298,81 @@ function Invoke-ToolboxRestore {
     0
 }
 
+function Get-AvailableUpdates {
+    # -> @{ <app id> = @{ Current; Available } } for the given catalog apps
+    param([object[]] $Apps)
+    Write-Console 'dim' 'Asking winget for available updates...'
+    $text = Invoke-UpgradeList -State @{ Stop = $false }
+    $ids = @($Apps | ForEach-Object { Get-AppWingetId $_ } | Where-Object { $_ })
+    $rows = ConvertFrom-WingetUpgrade -Text $text -Ids $ids
+    $updates = @{}
+    foreach ($app in $Apps) {
+        $id = Get-AppWingetId $app
+        if ($id -and $rows[$id]) { $updates[[string]$app.id] = $rows[$id] }
+    }
+    $updates
+}
+
+function Show-ToolboxUpdates {
+    $Toolbox.Manifest = Get-ToolboxManifest
+    $apps = @($Toolbox.Manifest.apps)
+    try { $updates = Get-AvailableUpdates $apps }
+    catch { Write-Console 'err' "Cannot check for updates: $($_.Exception.Message)"; return 1 }
+    if (-not $updates.Count) { Write-Console 'ok' 'No updates for catalog apps.'; return 0 }
+    foreach ($app in $apps) {
+        $row = $updates[[string]$app.id]
+        if ($row) { Write-Console 'info' ('  {0,-22} {1} -> {2}  ({3})' -f $app.id, $row.Current, $row.Available, $app.name) }
+    }
+    Write-Console 'dim' "`nUpdate them:  `$env:TOOLBOX_ACTION='update'; `$env:TOOLBOX_APPS='all'; irm $($Toolbox.BaseUrl) | iex"
+    0
+}
+
+function Export-ToolboxList {
+    $path = Resolve-ToolboxPath $Toolbox.Export
+    if ([IO.File]::Exists($path) -or [IO.Directory]::Exists($path)) {
+        Write-Console 'err' "$path already exists and is not overwritten."
+        return 2
+    }
+    $Toolbox.Manifest = Get-ToolboxManifest
+    [void](Update-InstalledState)
+    $ids = @(Get-ExportableApps $Toolbox.Manifest.apps)
+    if ($Toolbox.DryRun) {
+        Write-Console 'warn' "[dry run] would save $($ids.Count) installed app(s) to $path"
+        return 0
+    }
+    try { Write-ListFile -Path $path -Name "Apps of $env:COMPUTERNAME" -Apps $ids -NoReplace }
+    catch { Write-Console 'err' "Cannot write ${path}: $($_.Exception.Message)"; return 1 }
+    Write-Console 'ok' "Saved $($ids.Count) installed app(s) to $path"
+    0
+}
+
+function Write-RestartSummary {
+    if (@($Sync.Restart).Count) {
+        Write-Console 'warn' ("Restart needed to finish: {0}" -f (@($Sync.Restart) -join ', '))
+    }
+}
+
 function Invoke-ToolboxHeadless {
     $Toolbox.Manifest = Get-ToolboxManifest
-    $resolved = Resolve-HeadlessPlan
+    try { $resolved = Resolve-HeadlessPlan }
+    catch {
+        Write-Console 'err' "Cannot import $($Toolbox.Import): $($_.Exception.Message)"
+        return 2
+    }
     $plan     = @($resolved.Plan)
 
     foreach ($miss in $resolved.Unknown) { Write-Console 'err' "unknown id: $miss" }
+
+    if ($Toolbox.Action -eq 'update' -and $plan) {
+        try { $updates = Get-AvailableUpdates @($plan | ForEach-Object { $_.Item }) }
+        catch { Write-Console 'err' "Cannot check for updates: $($_.Exception.Message)"; return 1 }
+        $plan = @($plan | Where-Object { $updates[[string]$_.Item.id] })
+    }
+    if ($Toolbox.Action -eq 'update' -and -not $plan -and ($resolved.Plan -or -not $resolved.Unknown)) {
+        Write-Console 'ok' 'Nothing to update.'
+        if ($resolved.Unknown) { return 2 }
+        return 0
+    }
 
     if (-not $plan) {
         Write-Console 'err' 'Nothing to do - no id resolved to a catalog entry.'
@@ -260,12 +393,14 @@ function Invoke-ToolboxHeadless {
     if ($Sync.Error) { return 1 }
 
     $failed = [int]$Sync.Failed
+    $total = [int]$Sync.Total   # with added requirements
     Write-Host ''
     if ($failed -gt 0) {
-        Write-Console 'warn' ("{0} of {1} task(s) failed - full log: {2}" -f $failed, $plan.Count, $Toolbox.LogFile)
+        Write-Console 'warn' ("{0} of {1} task(s) failed - full log: {2}" -f $failed, $total, $Toolbox.LogFile)
     } else {
-        Write-Console 'ok' ("All {0} task(s) completed." -f $plan.Count)
+        Write-Console 'ok' ("All {0} task(s) completed." -f $total)
     }
+    Write-RestartSummary
     if ($resolved.Unknown) {
         Write-Console 'warn' ("{0} id(s) matched nothing and were skipped." -f @($resolved.Unknown).Count)
     }

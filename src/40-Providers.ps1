@@ -10,6 +10,14 @@
 # winget returns HRESULT-style codes; these all mean "nothing to do, that's ok".
 $WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978335135)
 
+function Register-RestartCode {
+    # "Restart to finish" exit codes of MSI (3010, 1641) and winget.
+    param($Code)
+    if ($Code -notin 3010, 1641, -1978334967) { return }
+    $Sync.Reboot = $true
+    Write-Log '  restart required to finish' 'warn'
+}
+
 function Get-WingetPath {
     $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -49,7 +57,20 @@ function Install-ViaWinget {
     if (-not (Initialize-Winget)) { return $false }
     $argl = "install --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity $ExtraArgs"
     $r = Invoke-Cli -FilePath (Get-WingetPath) -Arguments $argl -SuccessCodes $WingetOk
-    if ($r.ExitCode -eq -1978334967) { Write-Log '  reboot required to finish installation' 'warn' }
+    Register-RestartCode $r.ExitCode
+    $r.Success
+}
+
+function Update-ViaWinget {
+    param([string] $Id)
+    $winget = Get-WingetPath
+    if (-not $winget) { Write-Log '  winget is not available' 'err'; return $false }
+    $argl = "upgrade --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"
+    # not applicable, not newer, already installed: there is nothing to update
+    $nothing = -1978335189, -1978335153, -1978335135
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes (@(0, -1978334967) + $nothing)
+    Register-RestartCode $r.ExitCode
+    if ($r.ExitCode -in $nothing) { Write-Log '  no applicable update' 'ok' }
     $r.Success
 }
 
@@ -58,7 +79,9 @@ function Uninstall-ViaWinget {
     $winget = Get-WingetPath
     if (-not $winget) { return $false }
     $argl = "uninstall --id $Id --exact --silent --accept-source-agreements --disable-interactivity $ExtraArgs"
-    (Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212)).Success
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967)
+    Register-RestartCode $r.ExitCode
+    $r.Success
 }
 
 # --- chocolatey --------------------------------------------------------------
@@ -81,13 +104,17 @@ function Initialize-Choco {
 function Install-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
     if (-not (Initialize-Choco)) { return $false }
-    (Invoke-Cli -FilePath 'choco' -Arguments "install $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)).Success
+    $r = Invoke-Cli -FilePath 'choco' -Arguments "install $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
+    Register-RestartCode $r.ExitCode
+    $r.Success
 }
 
 function Uninstall-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
     if (-not (Test-Cmd 'choco')) { return $false }
-    (Invoke-Cli -FilePath 'choco' -Arguments "uninstall $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)).Success
+    $r = Invoke-Cli -FilePath 'choco' -Arguments "uninstall $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
+    Register-RestartCode $r.ExitCode
+    $r.Success
 }
 
 # --- scoop -------------------------------------------------------------------
@@ -136,7 +163,11 @@ function Install-ViaDownload {
     Write-Log "  downloading $Url" 'dim'
     Invoke-WebRequest -Uri $Url -OutFile $dest -UseBasicParsing
     switch ([IO.Path]::GetExtension($dest).ToLower()) {
-        '.msi'  { return (Invoke-Cli -FilePath 'msiexec.exe' -Arguments "/i `"$dest`" /qn /norestart $ExtraArgs" -SuccessCodes @(0, 1641, 3010)).Success }
+        '.msi'  {
+            $r = Invoke-Cli -FilePath 'msiexec.exe' -Arguments "/i `"$dest`" /qn /norestart $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
+            Register-RestartCode $r.ExitCode
+            return $r.Success
+        }
         '.msix' { Add-AppxPackage -Path $dest; return $true }
         '.appx' { Add-AppxPackage -Path $dest; return $true }
         '.zip'  {
@@ -148,7 +179,9 @@ function Install-ViaDownload {
         default {
             # NSIS/Inno silent switch is the most common default for bare .exe installers.
             if (-not $ExtraArgs) { $ExtraArgs = '/S' }
-            return (Invoke-Cli -FilePath $dest -Arguments $ExtraArgs -SuccessCodes @(0, 1641, 3010)).Success
+            $r = Invoke-Cli -FilePath $dest -Arguments $ExtraArgs -SuccessCodes @(0, 1641, 3010)
+            Register-RestartCode $r.ExitCode
+            return $r.Success
         }
     }
 }

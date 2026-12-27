@@ -1,0 +1,33 @@
+[
+  {
+    "id": "libreoffice",
+    "name": "LibreOffice",
+    "category": "Office",
+    "description": "Documents, spreadsheets and presentations",
+    "detect": { "name": "^LibreOffice( \\d[\\d.]*)?$" },
+    "install": [
+      { "type": "winget", "id": "TheDocumentFoundation.LibreOffice" },
+      { "type": "choco",  "id": "libreoffice-fresh" }
+    ]
+  },
+  {
+    "id": "thunderbird",
+    "name": "Thunderbird",
+    "category": "Office",
+    "description": "Mail and calendar",
+    "install": [
+      { "type": "winget", "id": "Mozilla.Thunderbird" },
+      { "type": "choco",  "id": "thunderbird" }
+    ]
+  },
+  {
+    "id": "sumatrapdf",
+    "name": "SumatraPDF",
+    "category": "Office",
+    "description": "Small, fast PDF and ebook reader",
+    "install": [
+      { "type": "winget", "id": "SumatraPDF.SumatraPDF" },
+      { "type": "choco",  "id": "sumatrapdf" }
+    ]
+  }
+]

@@ -107,8 +107,8 @@ function Get-JournalItem {
 
 function Get-PlanTitle {
     param([object[]] $Plan)
-    $verbs = @{ install = 'Install'; uninstall = 'Uninstall'; tweak = 'Apply'; untweak = 'Undo'; script = 'Run'; revert = 'Restore' }
-    $nouns = @{ install = 'app'; uninstall = 'app'; tweak = 'tweak'; untweak = 'tweak'; script = 'script'; revert = 'tweak' }
+    $verbs = @{ install = 'Install'; uninstall = 'Uninstall'; update = 'Update'; tweak = 'Apply'; untweak = 'Undo'; script = 'Run'; revert = 'Restore' }
+    $nouns = @{ install = 'app'; uninstall = 'app'; update = 'app'; tweak = 'tweak'; untweak = 'tweak'; script = 'script'; revert = 'tweak' }
     $parts = foreach ($group in ($Plan | ForEach-Object { $_.Kind } | Group-Object)) {
         $noun = $nouns[$group.Name]
         if ($group.Count -ne 1) { $noun += 's' }
@@ -299,6 +299,7 @@ function Test-ActionRestorable {
     if ($Action.restored -or $Action.status -in 'pending', 'skipped') { return $false }
     switch ($Action.kind) {
         'script'    { return $false }
+        'update'    { return $false }
         # Uninstall only what this run demonstrably added: detection can be wrong,
         # and removing an app the user already had is the worst outcome.
         'install'   { return ($Action.status -eq 'ok' -and $Action.installedBefore -eq $false -and $Action.installedAfter -eq $true) }
@@ -321,6 +322,7 @@ function Get-RestorePlan {
         $name = Get-ItemProp $action.item 'name' (Get-ItemProp $action.item 'id' '?')
         switch ($action.kind) {
             'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored" } }
+            'update' { $notes += @{ Level = 'dim'; Text = "$name : an update cannot be restored" } }
             { $_ -in 'install', 'uninstall' } {
                 if ($action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $action.item)) {
                     $notes += @{ Level = 'warn'; Text = "$name : reinstall it from the Microsoft Store" }
@@ -440,13 +442,45 @@ function Set-RestoredFlags {
     }
 }
 
+# --- retry -------------------------------------------------------------------
+
+function Test-ActionRetryable {
+    # Failed, or never reached. A step skipped on purpose carries a reason.
+    param([hashtable] $Action)
+    if ($Action.status -in 'failed', 'pending', 'running') { return $true }
+    $Action.status -eq 'skipped' -and -not $Action.reason
+}
+
+function Get-RetryActions {
+    param([hashtable] $Operation)
+    # A restore is repeated with 'Restore again' instead.
+    if (-not $Operation -or $Operation.unreadable -or $Operation.kind -eq 'restore') { return }
+    if ((Get-OperationStatus $Operation) -eq 'running') { return }
+    $Operation.actions | Where-Object { Test-ActionRetryable $_ }
+}
+
+function Get-RetryPlan {
+    <#  The current catalog entry of everything to retry. One that is gone is
+        kept with Missing = $true, so that it counts as failed. #>
+    param([hashtable] $Operation, [hashtable] $Catalog)
+    $sections = @{ install = 'apps'; uninstall = 'apps'; update = 'apps'; tweak = 'tweaks'; untweak = 'tweaks'; script = 'scripts' }
+    foreach ($action in @(Get-RetryActions $Operation)) {
+        $section = $sections[[string]$action.kind]
+        if (-not $section) { continue }
+        $id = [string]$action.item.id
+        $item = @($Catalog[$section]) | Where-Object { $id -and $_.id -eq $id } | Select-Object -First 1
+        if ($item) { @{ Kind = [string]$action.kind; Item = $item } }
+        else { @{ Kind = [string]$action.kind; Item = $action.item; Missing = $true } }
+    }
+}
+
 # --- presentation (shared by the window and headless mode) -------------------
 
 function Get-OperationCounts {
     param([hashtable] $Operation)
     $counts = [ordered]@{ app = 0; tweak = 0; script = 0 }
     foreach ($action in @($Operation.actions)) {
-        if ($action.kind -in 'install', 'uninstall') { $counts.app++ }
+        if ($action.kind -in 'install', 'uninstall', 'update') { $counts.app++ }
         elseif ($action.kind -eq 'script') { $counts.script++ }
         else { $counts.tweak++ }
     }

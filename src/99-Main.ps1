@@ -9,6 +9,9 @@ try {
         'headless' { $exitCode = Invoke-ToolboxHeadless }
         'history'  { $exitCode = Show-ToolboxHistory }
         'restore'  { $exitCode = Invoke-ToolboxRestore }
+        'retry'    { $exitCode = Invoke-ToolboxRetry }
+        'updates'  { $exitCode = Show-ToolboxUpdates }
+        'export'   { $exitCode = Export-ToolboxList }
         default    { Show-Toolbox }
     }
 } catch {

@@ -159,7 +159,7 @@ Check 'release: only a release build over http reads from r/<id>' {
 }
 
 Check 'release: the elevated relaunch keeps the base and runs the same release' {
-    . (Get-PreflightCode 'Get-EnvCarryOver', 'Get-ElevatedCommand')
+    . (Get-PreflightCode 'ConvertTo-PSLiteral', 'Get-EnvCarryOver', 'Get-ElevatedCommand')
     $Toolbox = @{ Mode = 'gui'; BaseUrl = 'https://t.example.com'; ContentBase = 'https://t.example.com/r/9.9.9' }
     $command = Get-ElevatedCommand
     $command -match "TOOLBOX_BASE='https://t.example.com';" -and $command -match "irm 'https://t.example.com/r/9.9.9' \| iex"

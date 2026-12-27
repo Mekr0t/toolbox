@@ -39,5 +39,15 @@
       { "type": "winget", "id": "Klocman.BulkCrapUninstaller" },
       { "type": "choco",  "id": "bulk-crap-uninstaller" }
     ]
+  },
+  {
+    "id": "crystaldiskmark",
+    "name": "CrystalDiskMark",
+    "category": "Recovery",
+    "description": "Drive speed benchmark",
+    "install": [
+      { "type": "winget", "id": "CrystalDewWorld.CrystalDiskMark" },
+      { "type": "choco",  "id": "crystaldiskmark" }
+    ]
   }
 ]

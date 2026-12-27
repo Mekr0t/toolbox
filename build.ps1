@@ -51,8 +51,11 @@ if ($OutDir) {
 
 . (Join-Path $root 'src\20-Util.ps1')            # Get-TextHash, as the client computes it
 . (Join-Path $root 'tools\release-lib.ps1')
+. (Join-Path $root 'src\52-Apps.ps1')            # Assert-Requirements
 
-if ($BaseUrl -match "['\s]") { throw 'baseUrl must not contain quotes or spaces' }
+# Both end up between single quotes in the script, where PowerShell takes
+# U+2018 to U+201B for an apostrophe too.
+if ("$BaseUrl$Version" -match "['\u2018-\u201B\s]") { throw 'baseUrl and version must not contain quotes or spaces' }
 if ($Release) {
     if (-not (Test-ReleaseId $Version)) { throw "'$Version' is not a release id such as 1.3.0 or 1.3.0-rc.1" }
     if ($Serve) { throw '-Serve cannot serve a release: it has no r\<id>\ layout' }
@@ -112,6 +115,8 @@ foreach ($set in @(@{ N = 'apps'; V = $apps }, @{ N = 'tweaks'; V = $tweaks }, @
     $dupes = $set.V | Group-Object id | Where-Object Count -gt 1
     if ($dupes) { throw "duplicate $($set.N) id(s): $($dupes.Name -join ', ')" }
 }
+
+Assert-Requirements $apps
 
 # presets referencing entries that no longer exist are a warning, not an error
 $known = @{ apps = $apps.id; tweaks = $tweaks.id; scripts = $scripts.id }
@@ -199,10 +204,9 @@ foreach ($preset in $presets) {
     if ($preset.id -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_-]*\z' -or $preset.id -in 'r', 'payloads') {
         throw "preset id '$($preset.id)' cannot be used as a folder name"
     }
-    $presetId  = ('' + $preset.id).Replace("'", "''")
     $presetDir = Join-Path $dist $preset.id
     New-Item -ItemType Directory -Path $presetDir -Force | Out-Null
-    $presetCode = "`$env:TOOLBOX_PRESET = '$presetId'`n" + $code
+    $presetCode = "`$env:TOOLBOX_PRESET = '$($preset.id)'`n" + $code
     Write-Utf8NoBom -Path (Join-Path $presetDir 'toolbox.ps1') -Text $presetCode
 }
 

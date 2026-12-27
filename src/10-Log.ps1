@@ -16,6 +16,7 @@ $Sync = [hashtable]::Synchronized(@{
     Error    = ''
     Status   = 'Idle'
     LogFile  = $Toolbox.LogFile
+    StoppedQueries = @()   # update queries that may still be ending, see 65-Updates
 })
 
 function Write-Log {

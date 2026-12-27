@@ -16,7 +16,7 @@ Check 'invalid action stops before planning' {
 }
 
 Check 'case variants share one task' {
-    $r = Invoke-BuiltScript @{ TOOLBOX_APPS='git,GIT,Git'; TOOLBOX_DRYRUN='1' }
+    $r = Invoke-BuiltScript @{ TOOLBOX_APPS='git,GIT,Git'; TOOLBOX_DRYRUN='1'; TOOLBOX_REINSTALL='1' }
     $r.ExitCode -eq 0 -and [regex]::Matches($r.Output,'would install: Git').Count -eq 1
 }
 

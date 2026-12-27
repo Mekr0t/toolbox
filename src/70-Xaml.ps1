@@ -158,27 +158,36 @@ $XamlB = @'
     <Border Grid.Row="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
             BorderThickness="0,0,0,1" Padding="18,10">
       <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-          <TextBlock Text="TOOLBOX" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Fg}"/>
-          <TextBlock x:Name="SubTitle" FontSize="11" Foreground="{StaticResource Muted}"/>
-        </StackPanel>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="Preset" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
-          <ComboBox x:Name="PresetCombo" Width="180" Margin="0,0,10,0"/>
-          <Button x:Name="BtnApplyPreset" Content="Select" Style="{StaticResource Btn}" Padding="12,6"/>
-          <CheckBox x:Name="HideInstalled" Content="Hide installed" VerticalAlignment="Center"
-                    Margin="12,0,4,0" Foreground="{StaticResource Muted}" FontSize="12"/>
-          <Grid Width="230" Margin="10,0,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0">
+          <Grid DockPanel.Dock="Right" Width="230" VerticalAlignment="Center">
             <TextBox x:Name="SearchBox"/>
             <TextBlock x:Name="SearchHint" Text="Search..." Foreground="{StaticResource Muted}"
                        Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           </Grid>
-        </StackPanel>
+          <TextBlock x:Name="RestartPending" DockPanel.Dock="Right" Text="Restart pending" Visibility="Collapsed"
+                     Foreground="#E8B04B" FontSize="12" VerticalAlignment="Center" Margin="10,0,14,0"
+                     ToolTip="Windows is waiting for a restart to finish an installation or update."/>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="TOOLBOX" FontSize="19" FontWeight="Bold" Foreground="{StaticResource Fg}"/>
+            <TextBlock x:Name="SubTitle" FontSize="11" Foreground="{StaticResource Muted}"
+                       TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </DockPanel>
+        <WrapPanel Grid.Row="1" Margin="0,8,0,0">
+          <TextBlock Text="Preset" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
+          <ComboBox x:Name="PresetCombo" Width="200" Margin="0,0,10,0" VerticalAlignment="Center"/>
+          <Button x:Name="BtnApplyPreset" Content="Select" Style="{StaticResource Btn}" Padding="12,5"/>
+          <Button x:Name="BtnImport" Content="Import" Style="{StaticResource Btn}" Padding="12,5"
+                  ToolTip="Tick what a saved list names. Nothing is installed."/>
+          <Button x:Name="BtnExport" Content="Export" Style="{StaticResource Btn}" Padding="12,5"
+                  ToolTip="Save what is ticked as a list."/>
+          <CheckBox x:Name="HideInstalled" Content="Hide installed" VerticalAlignment="Center"
+                    Margin="8,0,0,0" Foreground="{StaticResource Muted}" FontSize="12"/>
+        </WrapPanel>
       </Grid>
     </Border>
 
@@ -194,12 +203,16 @@ $XamlB = @'
         <TabItem Header="Apps">
           <DockPanel Margin="14,10,10,10">
             <Border DockPanel.Dock="Bottom" Padding="0,12,0,0">
-              <StackPanel Orientation="Horizontal">
-                <Button x:Name="BtnInstall"   Content="Install selected"  Style="{StaticResource BtnPrimary}"/>
-                <Button x:Name="BtnUninstall" Content="Uninstall selected" Style="{StaticResource Btn}"/>
-                <Button x:Name="BtnAppsNone"  Content="Clear"             Style="{StaticResource Btn}"/>
-                <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
-              </StackPanel>
+              <WrapPanel Margin="0,0,0,-6">
+                <Button x:Name="BtnInstall"   Content="Install selected"   Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
+                <Button x:Name="BtnUninstall" Content="Uninstall selected" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                <Button x:Name="BtnUpdate"    Content="Update selected"    Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                <Button x:Name="BtnSelectUpdates" Content="Select updates" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                <Button x:Name="BtnAppsNone"  Content="Clear"              Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                <CheckBox x:Name="Reinstall" Content="Reinstall" VerticalAlignment="Center" Margin="4,0,0,6"
+                          ToolTip="Also run the installer for apps that are already installed."/>
+                <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Margin="0,0,0,6" Foreground="{StaticResource Muted}"/>
+              </WrapPanel>
             </Border>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel x:Name="AppsPanel"/>
@@ -243,6 +256,7 @@ $XamlB = @'
             <Border DockPanel.Dock="Bottom" Padding="0,12,0,0">
               <StackPanel Orientation="Horizontal">
                 <Button x:Name="BtnRestore"        Content="Restore selected" Style="{StaticResource BtnPrimary}"/>
+                <Button x:Name="BtnRetry"          Content="Retry failed"     Style="{StaticResource Btn}" IsEnabled="False"/>
                 <Button x:Name="BtnHistoryRefresh" Content="Refresh"          Style="{StaticResource Btn}"/>
               </StackPanel>
             </Border>

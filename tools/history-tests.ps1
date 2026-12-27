@@ -16,12 +16,13 @@ function New-Sandbox {
 
 function Invoke-Worker {
     # The real worker body, on this thread, so mocks in the caller apply.
-    param([object[]] $Plan, [string] $Restore, [switch] $Apps)
+    param([object[]] $Plan, [string] $Restore, [switch] $Apps, [string] $Retry)
     $Sync = @{ Cancel = $false; Busy = $true; Done = 0; Progress = 0; Total = 0; Failed = 0
                Status = ''; Error = ''; LogFile = $null
                LogQueue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]') }
     $PlanTitle = ''
     $RestoreRequest = if ($Restore) { @{ Id = $Restore; Apps = [bool]$Apps } }
+    $RetryRequest = if ($Retry) { @{ Id = $Retry } }
     & $WorkerBody | Out-Null
     @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n") }
 }
@@ -411,6 +412,7 @@ Check 'history: only apps the run demonstrably added or removed are touched' {
     function Invoke-CatalogScript { $true }
     $app = { param($id) @{ id = $id; name = $id; install = @(@{ type = 'winget'; id = $id }) } }
     $store = @{ id = 'store'; name = 'store'; uninstall = @(@{ type = 'appx'; id = 'x' }) }
+    $Toolbox.Reinstall = $true   # 'had' must reach the installer for this check
 
     Invoke-Worker @(Step-Of 'script' @{ name = 'S' }) | Out-Null
     if ($world.scans) { throw 'detection ran without apps' }
@@ -559,7 +561,7 @@ Check 'history: PowerShell 7 hands over to 5.1, and only when needed' {
 }
 
 Check 'history: the 5.1 relaunch keeps console, exit code and variables' {
-    . (Get-PreflightCode 'Get-InlineArguments', 'Restart-ToolboxInline', 'Test-ToolboxFile')
+    . (Get-PreflightCode 'ConvertTo-PSLiteral', 'ConvertTo-NativeArgument', 'Get-InlineArguments', 'Restart-ToolboxInline', 'Test-ToolboxFile')
     $url = Get-InlineArguments -Mode 'restore' -BaseUrl 'https://t.example.com'
     $gui = Get-InlineArguments -Mode 'gui' -File 'C:\a b\toolbox.ps1' -BaseUrl 'https://t.example.com'
     if ($url -notmatch "-Command `"irm 'https://t\.example\.com' \| iex`"\z" -or $url -match '-STA') { throw $url }
@@ -597,7 +599,7 @@ Check 'history: the 5.1 relaunch keeps console, exit code and variables' {
 }
 
 Check 'history: the elevated relaunch survives apostrophes in paths' {
-    . (Get-PreflightCode 'Get-EnvCarryOver', 'Get-ElevatedCommand')
+    . (Get-PreflightCode 'ConvertTo-PSLiteral', 'Get-EnvCarryOver', 'Get-ElevatedCommand')
     $folder = Join-Path $testDir "O'Brien's tools"
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     $file = Join-Path $folder 'toolbox.ps1'

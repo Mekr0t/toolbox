@@ -13,6 +13,7 @@
     "id": "git",
     "name": "Git",
     "category": "Development",
+    "detect": { "name": "^Git( version .*)?$" },
     "install": [
       { "type": "winget", "id": "Git.Git" },
       { "type": "choco",  "id": "git" }
@@ -42,7 +43,7 @@
     "id": "python3",
     "name": "Python 3.12",
     "category": "Development",
-    "detect": { "name": "^Python 3" },
+    "detect": { "name": "^Python 3\\.12\\b" },
     "install": [
       { "type": "winget", "id": "Python.Python.3.12" },
       { "type": "choco",  "id": "python" }
@@ -83,7 +84,7 @@
     "category": "Development",
     "description": "Universal database client",
     "install": [
-      { "type": "winget", "id": "DBeaverCorp.DBeaverCommunity" },
+      { "type": "winget", "id": "DBeaver.DBeaver.Community" },
       { "type": "choco",  "id": "dbeaver" }
     ]
   },

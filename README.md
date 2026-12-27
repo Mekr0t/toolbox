@@ -21,6 +21,26 @@ Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
 
+## Upgrading to 1.4.0
+
+Set `version` in your private `toolbox.config.json` to `1.4.0` and publish. The
+server needs no change. History from 1.2 and 1.3 stays readable and restorable.
+
+Behaviour that changed:
+
+* **Install skips apps that are already installed.** Tick **Reinstall** or set
+  `TOOLBOX_REINSTALL='1'` to run their installers anyway. A scheduled re-apply
+  registered with 1.4 therefore no longer upgrades them as a side effect; use
+  **Updates** for that.
+* **Install adds what an app requires** (SSHFS-Win brings WinFsp).
+* `dbeaver` has the new winget id `DBeaver.DBeaver.Community`, and `git` and
+  `python3` have stricter detection, so that `Git LFS` or Python 3.14 do not
+  count as them.
+
+New: **Updates**, **Retry failed**, the restart notice, **Own lists**, the
+presets Privacy, Office PC, Laptop and Technician, and the apps LibreOffice,
+Thunderbird, SumatraPDF, CPU-Z and CrystalDiskMark.
+
 ## Upgrading to 1.3.0
 
 Releases are now versioned, signed and published by GitHub (or `deploy.ps1`),
@@ -132,7 +152,7 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
@@ -202,8 +222,8 @@ goes live like any other.
 ### Publishing
 
 ```powershell
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 The tag must be on `main`. GitHub tests, builds, then waits: **approve the
@@ -309,7 +329,12 @@ variables instead:
 | `TOOLBOX_APPS` | comma-separated app ids, on top of any preset |
 | `TOOLBOX_TWEAKS` | comma-separated tweak ids |
 | `TOOLBOX_SCRIPTS` | comma-separated script ids |
-| `TOOLBOX_ACTION` | `install` (default) or `uninstall` -- reverses apps and tweaks |
+| `TOOLBOX_ACTION` | `install` (default), `uninstall` (reverses apps and tweaks) or `update` (apps only) |
+| `TOOLBOX_REINSTALL` | `1` also installs apps that are already installed |
+| `TOOLBOX_UPDATES` | `1` lists catalog apps with updates and changes nothing |
+| `TOOLBOX_RETRY` | retry what failed in an operation, by id, or `last` |
+| `TOOLBOX_IMPORT` | a list file, used like a preset |
+| `TOOLBOX_EXPORT` | write the installed catalog apps to a new list file |
 | `TOOLBOX_DRYRUN` | `1` logs what would happen and changes nothing |
 | `TOOLBOX_LIST` | `1` prints every id and install state; `short` prints just the names |
 | `TOOLBOX_HISTORY` | `1` lists the recorded operations |
@@ -340,28 +365,47 @@ tweaks, then scripts, so a personal script can rely on the thing it configures
 already being there.
 
 Exit codes: `0` everything worked, `1` at least one task failed, `2` an id
-matched nothing or the action was invalid. Invalid actions abort the entire run.
+matched nothing or the action was invalid. Invalid actions and combinations
+abort the entire run. Apps that were skipped count as success.
 IDs are deduplicated case-insensitively. A run also exits `1` when another
 Toolbox operation is already running on the machine.
 
 For history and restore: `0` listed, restored, or nothing left to restore; `1`
-something could not be restored or the record is unreadable; `2` unknown id, no
-operation for `last`, or `TOOLBOX_RESTORE` combined with a preset, ids or
-`TOOLBOX_ACTION` (nothing runs).
+something could not be restored or the record is unreadable; `2` unknown id or no
+operation for `last`. `TOOLBOX_RETRY` follows the same rules and also answers `2`
+for the id of a restore. `TOOLBOX_EXPORT` answers `2` if the file exists (it is
+never overwritten) and `1` if it cannot be written.
+
+Variables that contradict each other are refused with exit code `2`, a message
+that names them, and nothing done:
+
+- `TOOLBOX_UPDATES`, `TOOLBOX_EXPORT`, `TOOLBOX_RESTORE` and `TOOLBOX_RETRY` each
+  stand alone: not with one another, a preset, ids, a list or `TOOLBOX_ACTION`.
+- `TOOLBOX_ACTION='update'` needs apps, a preset or a list, and does not take
+  `TOOLBOX_TWEAKS` or `TOOLBOX_SCRIPTS`.
+- `TOOLBOX_APPS='all'` is only for `update`.
+
+`TOOLBOX_LIST` and `TOOLBOX_HISTORY` are the exception: they change nothing and
+ignore the other variables, as they always have (history wins over the list).
+Only a misspelt `TOOLBOX_ACTION` is refused there too. `TOOLBOX_REINSTALL`,
+`TOOLBOX_RESTORE_APPS` and `TOOLBOX_DRYRUN` only modify a run, so they are
+accepted everywhere.
 
 Four details worth knowing:
 
-- **Listing, history and dry runs never ask for elevation**, since none of them
-  changes anything. Everything else relaunches elevated first.
+- **Listing, history, the update list, export and dry runs never ask for
+  elevation**, since none of them changes the system. Everything else relaunches elevated first.
 - **The elevated relaunch re-emits your variables.** `Start-Process -Verb RunAs`
   goes through ShellExecute and the elevated child gets a fresh environment
   block, so nothing set in your shell would otherwise survive. Preflight rebuilds
-  every `TOOLBOX_*` variable into the command the new process runs.
+  every `TOOLBOX_*` variable into the command the new process runs, as quoted
+  text that cannot become code. A name with anything but letters, digits and `_`
+  after `TOOLBOX_` is left out.
 - **A relaunched headless run waits for a keypress** before closing -- otherwise
   the new console window would vanish and take the log with it. Already-elevated
   runs (an unattended `SetupComplete.cmd`, say) exit silently with a code.
 - **PowerShell 7 hands over to Windows PowerShell 5.1** for everything except the
-  catalog listing and dry-run installs. An already elevated console run, the
+  catalog listing and dry runs of a selection. An already elevated console run, the
   history and a dry-run restore continue in the same console and return the same
   exit code, without a keypress. The window opens in a 5.1 process of its own.
   Antivirus software can refuse that hand-over for the one-liner ("Access is
@@ -420,6 +464,63 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 * Per-user (`HKCU`) settings can only be restored by the account that made them.
 * Files that cannot be read are listed as such and never deleted.
 
+## Updates
+
+The window asks `winget upgrade` in the background once it is up, and again after
+every run with apps. Apps with an update show `installed 26.03 -> 26.06` in
+amber. **Select updates** ticks exactly those, **Update selected** updates the
+ticked ones and names what it left out. A run stops the query first, and so does
+closing the window. The window never waits for that; the run itself starts
+working only after the old `winget` is gone.
+
+```powershell
+$env:TOOLBOX_UPDATES='1'; irm https://tools.you.dev | iex
+$env:TOOLBOX_ACTION='update'; $env:TOOLBOX_APPS='all'; irm https://tools.you.dev | iex
+$env:TOOLBOX_ACTION='update'; $env:TOOLBOX_PRESET='dev'; irm https://tools.you.dev | iex
+```
+
+`all` is accepted only for `update`. Tweaks and scripts of a preset or list are
+ignored, with a message.
+
+* Only the `winget` step of an app counts. An app without one has no update
+  information, and an update never falls back to Chocolatey, which would install
+  a second copy.
+* winget is not installed just to look. Without it there are no amber markers.
+* "No applicable update" counts as success.
+* An update is recorded with the versions before and after. It cannot be
+  restored. Older Toolbox versions show such a history entry without its verb.
+
+## Retry and restart
+
+**Retry failed** on the History tab (or `TOOLBOX_RETRY`) runs what failed or was
+never reached in an operation, after a cancel or a crash too, as a new operation
+`Retry: <title>`. It uses the current catalog entries; one that is gone counts as
+failed. `last` is the newest run with something to retry that no retry has taken
+over yet. Restores are repeated with **Restore selected** instead.
+
+When an installer says that a restart is needed to finish, the run ends by naming
+those apps. The window also shows **Restart pending** while Windows itself is
+waiting for one. Toolbox never restarts the computer.
+
+## Own lists
+
+**Export** saves what is ticked in all tabs; with nothing ticked it offers the
+installed catalog apps. **Import** replaces the ticks and installs nothing.
+
+```json
+{ "schema": 1, "name": "Kitchen PC", "apps": ["firefox", "7zip"], "tweaks": [], "scripts": [] }
+```
+
+```powershell
+$env:TOOLBOX_EXPORT='kitchen.json'; irm https://tools.you.dev | iex
+$env:TOOLBOX_IMPORT='kitchen.json'; irm https://tools.you.dev | iex
+```
+
+A list holds ids only, so it cannot carry code. It is limited to 1 MB, ids the
+catalog does not know are reported and skipped, and anything else that is not of
+this shape is refused. `TOOLBOX_IMPORT` works like a preset: with `install`,
+`uninstall`, `update`, a dry run, other presets and ids.
+
 ## Adding things
 
 ### An app
@@ -459,6 +560,11 @@ Install step types:
 Deleting an app is deleting its JSON object. Nothing else references it except
 presets, and the build warns about presets pointing at ids that no longer exist.
 
+`"requires": ["winfsp"]` names apps (by id) that must be there first. Installing
+the app adds the missing ones in front of it; if one fails, the apps that need it
+are not attempted. Uninstalling a required app only warns. `build.ps1` fails on
+unknown ids, self references and cycles.
+
 ### Already-installed detection
 
 The Apps tab marks what you already have — a green `installed 1.134.0` beside
@@ -490,9 +596,10 @@ add a `detect` block:
 `appx` costs roughly 300 ms per entry because it queries the Appx stack, so use
 it only where nothing else works. The other three are free.
 
-Detection is advisory — nothing is skipped or blocked because an app is already
-installed. Reinstalling is harmless anyway: winget's "already installed" exit
-codes count as success.
+**Install skips what detection finds**, so a `detect` rule that matches too much
+keeps an app from being installed. **Reinstall** (`TOOLBOX_REINSTALL='1'`) runs
+the installer regardless; what it then does is up to the package manager. When
+detection cannot tell, the app is installed.
 
 ### Debloat entries
 
@@ -599,8 +706,11 @@ the load order:
 | `45-Snapshot.ps1` | local scheduled release and file hashes |
 | `50-Actions.ps1` | app install + uninstall |
 | `55-Tweaks.ps1` | registry, services, tasks, power state, apply and undo |
-| `57-History.ps1` | operation journal and restore |
+| `52-Apps.ps1` | updates and requirements between apps |
+| `57-History.ps1` | operation journal, restore and retry |
+| `58-Lists.ps1` | import and export of own lists |
 | `60-Worker.ps1` | the background runspace |
+| `65-Updates.ps1` | the window's background update query |
 | `70-Xaml.ps1` | window layout |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
@@ -623,6 +733,7 @@ The files around it:
 | `tools/verify-release.ps1` | checks a release folder or the live site |
 | `tools/start-verified.ps1` | runs Toolbox only after verification |
 | `tools/release-tests.ps1`, `tools/server-release-tests.sh` | their tests |
+| `tools/check-winget-ids.ps1` | checks that every winget id of the catalog exists (network, slow) |
 | `tools/check-workflows.py` | YAML and expression checks for the workflows |
 
 Adding a package manager means writing `Install-ViaX` / `Uninstall-ViaX` in
@@ -639,14 +750,16 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
-`history`, `history-front`, `release`)
+`history`, `history-front`, `release`, `apps`, `apps-front`, `apps-headless`,
+`apps-lists`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
 registry round trips. The history tests use temporary data folders. The
 regression tests also cover failed commands,
 cancellation, backups and scheduled copies. Services, package changes, system
-cleanup and power plans are simulated. The release tests use throwaway keys, a
+cleanup and power plans are simulated, and winget is replaced by stand-ins, one
+of them a small program built for the test. The release tests use throwaway keys, a
 web server on localhost and `openssl` from Git for Windows. No SSH connection is
 needed.
 
@@ -678,8 +791,7 @@ irm http://localhost:8080 | iex
 - Run the "Create a system restore point" script before applying tweaks on a
   machine you care about.
 - Logs land in `C:\ProgramData\Toolbox\toolbox-<date>.log`.
-- winget's "already installed" exit codes count as success, so re-running an
-  install is harmless.
+- Re-running an install is harmless: installed apps are skipped.
 - Cancel finishes the task in flight and then stops -- it does not kill an
   installer mid-write.
 

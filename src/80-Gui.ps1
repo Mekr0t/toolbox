@@ -80,13 +80,21 @@ function New-ItemRow {
 function Set-RowMarker {
     param($Row)
     $item = $Row.Cb.Tag
-    if (Get-ItemProp $item 'installed' $false) {
+    $update = Get-ItemProp $item 'update' $null
+    $colour = '#5BD68A'
+    if ($update) {
+        $colour = '#E8B04B'
+        $Row.Marker.Text = 'installed {0}  {1}  {2}' -f $update.Current, [char]0x2192, $update.Available
+    } elseif (Get-ItemProp $item 'installed' $false) {
         $version = '' + (Get-ItemProp $item 'installedVersion' '')
         $Row.Marker.Text = if ($version) { "installed $version" } else { 'installed' }
-        $Row.Marker.Visibility = 'Visible'
     } else {
         $Row.Marker.Visibility = 'Collapsed'
+        return
     }
+    $Row.Marker.Foreground = New-Object Windows.Media.SolidColorBrush(
+        [Windows.Media.ColorConverter]::ConvertFromString($colour))
+    $Row.Marker.Visibility = 'Visible'
 }
 
 function Sync-InstalledMarkers {
@@ -168,6 +176,156 @@ function Update-Filter {
     }
 }
 
+# --- updates -----------------------------------------------------------------
+
+function Set-AvailableUpdates {
+    <#  $Rows = winget id -> update, from the query. #>
+    param([hashtable] $Found)
+    foreach ($row in $Rows['apps']) {
+        $app = $row.Cb.Tag
+        $id = Get-AppWingetId $app
+        if ($id -and $Found[$id]) { $app['update'] = $Found[$id] } else { $app.Remove('update') }
+        Set-RowMarker $row
+    }
+}
+
+function Step-UpdateQuery {
+    <#  Called by the heartbeat: starts a query that is due, takes the result
+        of a finished one. Never waits. #>
+    if ($Sync.StoppedQueries) { Clear-StoppedQueries }
+    if ($Ui.Query) {
+        if (-not $Ui.Query.Handle.IsCompleted) { return }
+        $state = $Ui.Query.State
+        $Ui.Query.Shell.Dispose()
+        $Ui.Query = $null
+        if ($state.Error) { Add-LogLine 'dim' "Update check failed: $($state.Error)"; return }
+        $ids = @($Rows['apps'] | ForEach-Object { Get-AppWingetId $_.Cb.Tag } | Where-Object { $_ })
+        $found = ConvertFrom-WingetUpgrade -Text $state.Text -Ids $ids
+        Set-AvailableUpdates $found
+        Add-LogLine 'dim' "Update check: $($found.Count) catalog app(s) have an update."
+        return
+    }
+    if ($Ui.QueryDue -and -not $Ui.Running -and -not $Sync.StoppedQueries) {
+        $Ui.QueryDue = $false
+        $Ui.Query = Start-UpdateQuery
+    }
+}
+
+function Stop-GuiQuery {
+    # A stopped query is due again, once nothing else runs.
+    if (-not $Ui.Query) { return }
+    Stop-UpdateQuery $Ui.Query
+    $Ui.Query = $null
+    $Ui.QueryDue = $true
+}
+
+function Register-QueryShutdown {
+    param($Window)
+    $Window.Add_Closing({ Stop-GuiQuery; $Ui.QueryDue = $false })
+}
+
+function Start-GuiPlan {
+    <#  Every run of the window starts here: the query never runs beside a plan.
+        -Apps are the apps the run is about, their update markers go stale. #>
+    param([hashtable] $Parameters, [object[]] $Apps, [bool] $Reinstall)
+    Stop-GuiQuery
+    $Toolbox.Reinstall = $Reinstall
+    if (-not (Start-ToolboxPlan @Parameters)) { return }
+    Set-Busy $true
+    if (-not $Apps) { return }
+    $Ui.QueryDue = $true
+    $ids = @($Apps | ForEach-Object { $_.id })
+    foreach ($row in $Rows['apps']) {
+        if ($ids -contains $row.Cb.Tag.id) { $row.Cb.Tag.Remove('update'); Set-RowMarker $row }
+    }
+}
+
+function Start-UpdateSelection {
+    $ticked = @(Get-Checked 'apps')
+    if (-not $ticked) { Add-LogLine 'warn' 'Nothing selected.'; return }
+    $known = @($ticked | Where-Object { $_['update'] })
+    $rest = @($ticked | Where-Object { -not $_['update'] } | ForEach-Object { $_.name })
+    if ($rest) { Add-LogLine 'dim' "Left out, no known update: $($rest -join ', ')" }
+    if (-not $known) {
+        $why = if ($Ui.Query -or $Ui.QueryDue) { ' The update check is still running.' }
+        Add-LogLine 'warn' "No ticked app has a known update.$why"
+        return
+    }
+    $plan = @($known | ForEach-Object { @{ Kind = 'update'; Item = $_ } })
+    Start-GuiPlan -Parameters @{ Plan = $plan } -Apps $known
+}
+
+function Select-Updates {
+    $n = 0
+    foreach ($row in $Rows['apps']) {
+        $row.Cb.IsChecked = [bool]$row.Cb.Tag['update']
+        if ($row.Cb.IsChecked) { $n++ }
+    }
+    Update-Counts
+    Add-LogLine 'info' "$n app(s) with an update ticked."
+}
+
+# --- own lists ---------------------------------------------------------------
+
+function Get-ExportSelection {
+    # What is ticked, or the installed catalog apps when nothing is.
+    $list = @{ FromInstalled = $false }
+    foreach ($kind in 'apps', 'tweaks', 'scripts') { $list[$kind] = @(Get-Checked $kind | ForEach-Object { $_.id }) }
+    if (-not ($list.apps.Count + $list.tweaks.Count + $list.scripts.Count)) {
+        $list.apps = @(Get-ExportableApps $Toolbox.Manifest.apps)
+        $list.FromInstalled = $true
+    }
+    $list
+}
+
+function Export-Selection {
+    param([string] $Path, [hashtable] $List)
+    try {
+        Write-ListFile -Path $Path -Name ([IO.Path]::GetFileNameWithoutExtension($Path)) `
+            -Apps $List.apps -Tweaks $List.tweaks -Scripts $List.scripts
+        Add-LogLine 'ok' "Saved $($List.apps.Count) apps, $($List.tweaks.Count) tweaks, $($List.scripts.Count) scripts to $Path"
+    } catch { Add-LogLine 'err' "Export failed: $($_.Exception.Message)" }
+}
+
+function Import-Selection {
+    # Replaces the ticks. Installs nothing.
+    param([string] $Path)
+    try { $list = Read-ListFile -Path $Path -Catalog $Toolbox.Manifest }
+    catch { Add-LogLine 'err' "Import failed: $($_.Exception.Message)"; return }
+    foreach ($kind in 'apps', 'tweaks', 'scripts') {
+        foreach ($row in $Rows[$kind]) { $row.Cb.IsChecked = $list[$kind] -contains $row.Cb.Tag.id }
+    }
+    Update-Counts
+    if ($list.Unknown) { Add-LogLine 'warn' "Not in this catalog, skipped: $($list.Unknown -join ', ')" }
+    Add-LogLine 'info' "List '$($list.Name)' ticked: $($list.apps.Count) apps, $($list.tweaks.Count) tweaks, $($list.scripts.Count) scripts. Nothing was installed."
+}
+
+function New-ListDialog {
+    param([string] $Type)
+    $dialog = New-Object "Microsoft.Win32.$Type"
+    $dialog.Filter = 'Toolbox list (*.json)|*.json|All files (*.*)|*.*'
+    $dialog.DefaultExt = '.json'
+    $dialog
+}
+
+function Start-ListExport {
+    $list = Get-ExportSelection
+    if ($list.FromInstalled) {
+        if (-not $list.apps.Count) { Add-LogLine 'warn' 'Nothing is ticked and no installed catalog app was found.'; return }
+        $answer = [Windows.MessageBox]::Show($Ui.Window,
+            "Nothing is ticked. Export the $($list.apps.Count) installed catalog apps instead?", 'Export', 'OKCancel', 'Question')
+        if ("$answer" -ne 'OK') { return }
+    }
+    $dialog = New-ListDialog 'SaveFileDialog'
+    $dialog.FileName = 'toolbox-list.json'
+    if ($dialog.ShowDialog($Ui.Window)) { Export-Selection -Path $dialog.FileName -List $list }
+}
+
+function Start-ListImport {
+    $dialog = New-ListDialog 'OpenFileDialog'
+    if ($dialog.ShowDialog($Ui.Window)) { Import-Selection $dialog.FileName }
+}
+
 # --- history tab -------------------------------------------------------------
 
 function New-Text {
@@ -214,18 +372,24 @@ function New-HistoryRow {
     $list = New-Object Windows.Controls.StackPanel
     $list.Margin = '22,4,0,0'
     $colours = @{ ok = '#5BD68A'; failed = '#F0736A'; running = '#E8B04B' }
-    $verbs = @{ install = 'Install'; uninstall = 'Uninstall'; tweak = 'Apply'; untweak = 'Undo'; script = 'Run'; revert = 'Restore' }
+    $verbs = @{ install = 'Install'; uninstall = 'Uninstall'; update = 'Update'; tweak = 'Apply'; untweak = 'Undo'; script = 'Run'; revert = 'Restore' }
     foreach ($action in @($Operation.actions)) {
         $line = New-Object Windows.Controls.DockPanel
         $status = [string]$action.status
+        if ($action.reason -eq 'installed') { $status = 'already installed' }
         if ($action.restored) { $status += ', restored' }
+        if ($action.reboot) { $status += ', restart needed' }
         $colour = $colours[[string]$action.status]
         if (-not $colour) { $colour = '#8B93A5' }
         $tag = New-Text $status 11 $colour
         $tag.Margin = '10,1,0,0'
         [Windows.Controls.DockPanel]::SetDock($tag, 'Right')
         [void]$line.Children.Add($tag)
-        $text = New-Text ('{0}: {1}' -f $verbs[[string]$action.kind], (Get-ItemProp $action.item 'name' '?'))
+        $label = '{0}: {1}' -f $verbs[[string]$action.kind], (Get-ItemProp $action.item 'name' '?')
+        if ($action.versionBefore -and $action.versionAfter) {
+            $label += '  ({0} {1} {2})' -f $action.versionBefore, [char]0x2192, $action.versionAfter
+        }
+        $text = New-Text $label
         $text.FontWeight = 'Normal'
         [void]$line.Children.Add($text)
         if ($action.error) { $line.ToolTip = [string]$action.error }
@@ -245,12 +409,34 @@ function New-HistoryRow {
 function Update-HistoryList {
     $selected = if ($Ui.HistoryList.SelectedItem) { $Ui.HistoryList.SelectedItem.Tag }
     $Ui.HistoryList.Items.Clear()
+    $Ui.Retryable = @{}
     foreach ($operation in @(Get-OperationList)) {
+        if (@(Get-RetryActions $operation).Count) { $Ui.Retryable[$operation.id] = $true }
         $row = New-HistoryRow $operation
         [void]$Ui.HistoryList.Items.Add($row)
         if ($row.IsEnabled -and $row.Tag -eq $selected) { $row.IsSelected = $true }
     }
     $Ui.HistoryEmpty.Visibility = if ($Ui.HistoryList.Items.Count) { 'Collapsed' } else { 'Visible' }
+    Update-RetryButton
+}
+
+function Update-RetryButton {
+    if (-not $Ui.BtnRetry) { return }
+    $row = $Ui.HistoryList.SelectedItem
+    $Ui.BtnRetry.IsEnabled = [bool](-not $Ui.Running -and $row -and $Ui.Retryable[[string]$row.Tag])
+}
+
+function Start-HistoryRetry {
+    $row = $Ui.HistoryList.SelectedItem
+    if (-not $row -or -not $Ui.Retryable[[string]$row.Tag]) { Add-LogLine 'warn' 'Select an operation with something to retry.'; return }
+    try { $operation = Read-Operation $row.Tag }
+    catch { Add-LogLine 'err' "Cannot read $($row.Tag): $($_.Exception.Message)"; return }
+    Start-GuiPlan -Parameters @{ Retry = @{ Id = $operation.id } } -Apps (Get-OperationApps $operation)
+}
+
+function Get-OperationApps {
+    param([hashtable] $Operation)
+    @($Operation.actions | Where-Object { $_.kind -in 'install', 'uninstall', 'update' } | ForEach-Object { $_.item })
 }
 
 function Start-HistoryRestore {
@@ -263,16 +449,19 @@ function Start-HistoryRestore {
     $answer = [Windows.MessageBox]::Show($Ui.Window, $summary.Text, 'Restore', $summary.Buttons,
         $(if ($summary.Count) { 'Question' } else { 'Information' }), $summary.Default)
     if (-not $summary.Count -or "$answer" -in 'Cancel', 'None') { return }
-    if (Start-ToolboxPlan -Restore @{ Id = $operation.id; Apps = ("$answer" -eq 'Yes') }) { Set-Busy $true }
+    $withApps = "$answer" -eq 'Yes'
+    Start-GuiPlan -Parameters @{ Restore = @{ Id = $operation.id; Apps = $withApps } } `
+        -Apps $(if ($withApps) { Get-OperationApps $operation })
 }
 
 function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
     foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnTweakApply', 'BtnTweakUndo', 'BtnRunScripts', 'BtnApplyPreset',
-                      'BtnRestore', 'BtnHistoryRefresh') {
+                      'BtnRestore', 'BtnHistoryRefresh', 'BtnUpdate', 'BtnSelectUpdates', 'BtnImport', 'BtnExport') {
         $Ui[$name].IsEnabled = -not $Busy
     }
+    Update-RetryButton
     $Ui.BtnCancel.IsEnabled = $Busy
     if (-not $Busy) { $Ui.StatusText.Text = 'Ready' }
 }
@@ -283,7 +472,8 @@ function Start-Selection {
     $items = Get-Checked $Kind
     if (-not $items) { Add-LogLine 'warn' 'Nothing selected.'; return }
     $plan = @($items | ForEach-Object { @{ Kind = $Action; Item = $_ } })
-    if (Start-ToolboxPlan -Plan $plan) { Set-Busy $true }
+    Start-GuiPlan -Parameters @{ Plan = $plan } -Apps $(if ($Kind -eq 'apps') { $items }) `
+        -Reinstall ($Action -eq 'install' -and [bool]$Ui.Reinstall.IsChecked)
 }
 
 function Show-Toolbox {
@@ -300,7 +490,8 @@ function Show-Toolbox {
         'BtnTweakApply', 'BtnTweakUndo', 'BtnTweaksNone', 'TweaksCount',
         'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount',
         'HistoryList', 'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh',
-        'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnClose', 'HideInstalled')) {
+        'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnClose', 'HideInstalled',
+        'BtnUpdate', 'BtnSelectUpdates', 'Reinstall', 'BtnImport', 'BtnExport', 'BtnRetry', 'RestartPending')) {
         $Ui[$name] = $window.FindName($name)
     }
 
@@ -335,6 +526,13 @@ function Show-Toolbox {
     $Ui.BtnRestore.Add_Click({        Start-HistoryRestore })
     $Ui.BtnHistoryRefresh.Add_Click({ Update-HistoryList })
     $Ui.BtnClose.Add_Click({        $Ui.Window.Close() })
+    $Ui.BtnUpdate.Add_Click({         Start-UpdateSelection })
+    $Ui.BtnSelectUpdates.Add_Click({  Select-Updates })
+    $Ui.BtnImport.Add_Click({         Start-ListImport })
+    $Ui.BtnExport.Add_Click({         Start-ListExport })
+    $Ui.BtnRetry.Add_Click({          Start-HistoryRetry })
+    $Ui.HistoryList.Add_SelectionChanged({ Update-RetryButton })
+    Register-QueryShutdown $window
     $Ui.BtnClearLog.Add_Click({
         $Ui.LogBox.Document.Blocks.Clear()
         $Ui.LogBox.Document.Blocks.Add((New-Object Windows.Documents.Paragraph))
@@ -370,7 +568,9 @@ function Show-Toolbox {
             $found = Sync-InstalledMarkers
             Add-LogLine 'dim' ("Scanned {0} installed programs: {1} of {2} catalog apps already present ({3} ms)" -f
                 $found.Entries, $found.Installed, $found.Total, $found.Ms)
+            $Ui.RestartPending.Visibility = if (Test-RestartPending) { 'Visible' } else { 'Collapsed' }
         }
+        Step-UpdateQuery
 
         if ($Ui.Running) {
             $Ui.Bar.Value       = $Sync.Progress
@@ -390,9 +590,10 @@ function Show-Toolbox {
     Update-Counts
     Update-HistoryList
     $Ui.NeedsScan = $true
+    $Ui.QueryDue = $true    # starts with the first tick, after the window is up
     Add-LogLine 'step' "Toolbox v$($Toolbox.Version) ready. Catalog: $($Toolbox.BaseUrl)"
     Add-LogLine 'dim'  "Log file: $($Toolbox.LogFile)"
 
-    [void]$window.ShowDialog()
-    $timer.Stop()
+    try { [void]$window.ShowDialog() }
+    finally { $timer.Stop(); Stop-GuiQuery; Close-UpdateQueries }
 }
