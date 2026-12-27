@@ -208,7 +208,7 @@ function New-HistoryRow {
     [void]$head.Children.Add($title)
     [void]$stack.Children.Add($head)
 
-    $info = '{0}   |   {1}   |   {2}' -f (Get-OperationTime $Operation), (Get-OperationCounts $Operation), $Operation.status
+    $info = '{0}   |   {1}   |   {2}' -f (Get-OperationTime $Operation), (Get-OperationCounts $Operation), (Get-OperationStatus $Operation)
     [void]$stack.Children.Add((New-Text $info 11 '#8B93A5'))
 
     $list = New-Object Windows.Controls.StackPanel

@@ -9,11 +9,14 @@
     presets resolve, referenced payloads exist, and the worker prelude builds.
 
     The groups do not depend on each other, so a full run starts one process per
-    group, each with its own data folder. Run a single one with -Group:
+    group, each with its own data folder. They run at below normal priority and
+    two at a time, so the computer stays usable; -MaxParallel changes that. Run a
+    single group with -Group:
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front')][string] $Group = 'all')
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front')][string] $Group = 'all',
+      [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -50,13 +53,21 @@ if (-not (Test-Path (Join-Path $dist 'manifest.json'))) {
 
 if ($Group -eq 'all') {
     $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $jobs = foreach ($name in 'core', 'listing', 'headless', 'regression', 'history', 'history-front') {
-        $out  = [IO.Path]::GetTempFileName()
-        $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
-            '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -Group {1}' -f $MyInvocation.MyCommand.Path, $name)
-        [void]$proc.Handle   # without this ExitCode stays empty on PS 5.1
-        @{ Name = $name; Proc = $proc; Out = $out }
-    }
+    $self = [Diagnostics.Process]::GetCurrentProcess()
+    $normal = $self.PriorityClass
+    $jobs = @()
+    try {
+        # Children, and the processes they start, inherit a lowered priority.
+        $self.PriorityClass = 'BelowNormal'
+        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression') {
+            while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
+            $out  = [IO.Path]::GetTempFileName()
+            $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
+                '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -Group {1}' -f $MyInvocation.MyCommand.Path, $name)
+            [void]$proc.Handle   # without this ExitCode stays empty on PS 5.1
+            $jobs += @{ Name = $name; Proc = $proc; Out = $out }
+        }
+    } finally { $self.PriorityClass = $normal }
     $bad = @()
     foreach ($job in $jobs) {
         $job.Proc.WaitForExit()

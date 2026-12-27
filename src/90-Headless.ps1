@@ -190,7 +190,7 @@ function Show-ToolboxHistory {
             continue
         }
         $state = Get-RestoreState $op
-        Write-Console 'info' ('{0}  {1}  {2,-11}  {3}  ({4}){5}' -f $op.id, (Get-OperationTime $op), $op.status,
+        Write-Console 'info' ('{0}  {1}  {2,-11}  {3}  ({4}){5}' -f $op.id, (Get-OperationTime $op), (Get-OperationStatus $op),
             $op.title, (Get-OperationCounts $op), $(if ($state) { "  [$state]" }))
     }
     Write-Console 'dim' "`nRestore one:  `$env:TOOLBOX_RESTORE='<id>' (or 'last'); irm $($Toolbox.BaseUrl) | iex"

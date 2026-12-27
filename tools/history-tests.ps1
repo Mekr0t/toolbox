@@ -199,6 +199,10 @@ Check 'history: an interrupted operation is marked and can be restored' {
         $op.actions[1].status = 'pending'
         Save-Operation $op
         Set-RegValue $key 'B' 'DWord' 1
+        if ((Get-OperationStatus $op) -ne 'interrupted') { throw 'a dead run is shown as running' }
+        $mutex = New-ToolboxMutex
+        try { if ((Get-OperationStatus $op) -ne 'running') { throw 'a live run is shown as interrupted' } }
+        finally { $mutex.Dispose() }
 
         $r = Invoke-Worker -Restore $op.id
         $marked = Read-Operation $op.id
@@ -328,6 +332,14 @@ Check 'history: power plan and hibernation are captured and restored' {
     if ($rr.Failed -or $mock.active -ne $owned -or $mock.hibernate) { throw $rr.Log }
     foreach ($step in $plan) { Undo-CatalogTweak $step.Item | Out-Null }
     $mock.active -eq $old -and $mock.hibernate -and $mock.list -notcontains $owned
+}
+
+Check 'history: hibernation counts as on only where it can be restored' {
+    $missing = [pscustomobject]@{ HibernateEnabledDefault = 1 }
+    -not (Get-HibernationState -Power $missing -HasFile $false).enabled -and
+    (Get-HibernationState -Power $missing -HasFile $true).enabled -and
+    (Get-HibernationState -Power ([pscustomobject]@{ HibernateEnabled = 1 }) -HasFile $false).enabled -and
+    -not (Get-HibernationState -Power ([pscustomobject]@{ HibernateEnabled = 0 }) -HasFile $true).enabled
 }
 
 Check 'history: the 1.1 power plan record still decides where Undo returns' {
@@ -582,6 +594,22 @@ Check 'history: the 5.1 relaunch keeps console, exit code and variables' {
         }
     } finally { $env:PSModulePath = $saved.m; $env:TOOLBOX_RESTORE = $saved.r; $env:TOOLBOX_KEEPOPEN = $saved.k }
     $true
+}
+
+Check 'history: the elevated relaunch survives apostrophes in paths' {
+    . (Get-PreflightCode 'Get-EnvCarryOver', 'Get-ElevatedCommand')
+    $folder = Join-Path $testDir "O'Brien's tools"
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $file = Join-Path $folder 'toolbox.ps1'
+    Set-Content -LiteralPath $file -Value '"ran:$env:TOOLBOX_BASE"'
+    $Toolbox = $Toolbox.Clone()
+    $Toolbox.BaseUrl = $folder; $Toolbox.Mode = 'gui'
+    $saved = $env:TOOLBOX_BASE
+    try { $out = & ([scriptblock]::Create((Get-ElevatedCommand -File $file))) }
+    finally { $env:TOOLBOX_BASE = $saved }
+    $errors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput((Get-ElevatedCommand), [ref]$null, [ref]$errors)
+    $out -eq "ran:$folder" -and -not $errors
 }
 
 Check 'history: files from before the first lockdown are not trusted' {

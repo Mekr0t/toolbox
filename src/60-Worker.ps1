@@ -20,7 +20,7 @@ $WorkerFunctions = @(
     'Get-InstalledIndex', 'Get-AppxIndex', 'Test-AppInstalled', 'Get-DetectedState',
     'Write-AtomicFile', 'Test-OperationId', 'Get-OperationPath', 'Save-Operation', 'Read-Operation',
     'Get-OperationList', 'Get-CurrentSid', 'Get-JournalItem', 'Get-PlanTitle', 'New-Operation',
-    'New-ToolboxMutex', 'Enter-ToolboxMutex', 'Set-InterruptedOperations', 'Read-BackupText',
+    'Get-ToolboxMutexName', 'New-ToolboxMutex', 'Enter-ToolboxMutex', 'Set-InterruptedOperations', 'Read-BackupText',
     'Start-JournalEntries', 'Complete-JournalEntries', 'Test-StateEqual', 'Get-EntryLabel', 'Test-PayloadPath',
     'Test-ItemPayloads', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Get-RestorePlan', 'Restore-BackupText',
     'Invoke-RevertAction', 'Set-RestoredFlags'

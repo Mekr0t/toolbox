@@ -141,13 +141,28 @@ function New-Operation {
     }
 }
 
-function New-ToolboxMutex {
+function Get-ToolboxMutexName {
     # Named after DataDir, so tests with their own folder do not collide.
     $path = [IO.Path]::GetFullPath($Toolbox.DataDir).ToLowerInvariant()
     $sha = [Security.Cryptography.SHA1]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($path))).Replace('-', '') }
     finally { $sha.Dispose() }
-    New-Object Threading.Mutex($false, "Global\Toolbox-$hash")
+    "Global\Toolbox-$hash"
+}
+
+function New-ToolboxMutex { New-Object Threading.Mutex($false, (Get-ToolboxMutexName)) }
+
+function Get-OperationStatus {
+    <#  For display. A run that died stays 'running' on disk until the next run
+        marks it, but its mutex is gone with it. #>
+    param([hashtable] $Operation)
+    if ($Operation.status -ne 'running') { return [string]$Operation.status }
+    try { [Threading.Mutex]::OpenExisting((Get-ToolboxMutexName)).Dispose() }
+    catch {
+        # Any other error, such as access denied, means that it exists.
+        if ($_.Exception.GetBaseException() -is [Threading.WaitHandleCannotBeOpenedException]) { return 'interrupted' }
+    }
+    'running'
 }
 
 function Enter-ToolboxMutex {

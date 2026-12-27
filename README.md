@@ -464,7 +464,8 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 
 The suite checks the UI, catalog, worker and built headless entry point. Its
 groups (`core`, `listing`, `headless`, `regression`, `history`, `history-front`)
-run in parallel; run a single one with `-Group history`.
+run two at a time at below normal priority, so the computer stays usable;
+`-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
 registry round trips. The history tests use temporary data folders. The
 regression tests also cover failed commands,

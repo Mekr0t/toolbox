@@ -199,10 +199,12 @@ function Get-LegacyPowerPlanState {
 }
 
 function Get-HibernationState {
-    $power = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -ErrorAction Stop
-    $value = $power.HibernateEnabled
-    if ($null -eq $value) { $value = $power.HibernateEnabledDefault }
-    @{ kind = 'hibernation'; enabled = ($value -ne 0) }
+    param($Power = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -ErrorAction Stop),
+          [bool] $HasFile = ([IO.Directory]::GetFiles("$env:SystemDrive\", 'hiberfil.sys').Count -gt 0))
+    # Until somebody changes the setting the value is missing, and its default says
+    # "on" even where the firmware cannot hibernate. The file only exists if it can.
+    $value = $Power.HibernateEnabled
+    @{ kind = 'hibernation'; enabled = $(if ($null -eq $value) { $HasFile } else { $value -ne 0 }) }
 }
 
 function Get-CaptureState {

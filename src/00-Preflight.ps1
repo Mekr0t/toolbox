@@ -81,7 +81,7 @@ function Get-EnvCarryOver {
     # survives. So every TOOLBOX_* variable is re-emitted into the command the
     # elevated process runs.
     $seen  = @{}
-    $lines = @("`$env:TOOLBOX_BASE='$($Toolbox.BaseUrl)'")
+    $lines = @("`$env:TOOLBOX_BASE='$($Toolbox.BaseUrl.Replace("'", "''"))'")
     $seen['TOOLBOX_BASE'] = $true
 
     foreach ($item in Get-ChildItem Env: | Where-Object { $_.Name -like 'TOOLBOX_*' }) {
@@ -98,14 +98,16 @@ function Get-EnvCarryOver {
     $lines -join '; '
 }
 
+function Get-ElevatedCommand {
+    param([string] $File)
+    $prefix = Get-EnvCarryOver
+    if ($File) { "$prefix; & '$($File.Replace("'", "''"))'" }
+    else       { "$prefix; irm '$($Toolbox.BaseUrl.Replace("'", "''"))' | iex" }
+}
+
 function Restart-ToolboxElevated {
     # Re-launch the same entry point in an elevated PowerShell 5.1 host.
-    $prefix = Get-EnvCarryOver
-    if ($PSCommandPath) {
-        $inner = "$prefix; & '$PSCommandPath'"
-    } else {
-        $inner = "$prefix; irm '$($Toolbox.BaseUrl)' | iex"
-    }
+    $inner = Get-ElevatedCommand -File $PSCommandPath
     $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $sta  = if ($Toolbox.Mode -eq 'gui') { ' -STA' } else { '' }
     $argl = "-NoProfile -ExecutionPolicy Bypass$sta -NoLogo -Command `"$($inner.Replace('"', '\"'))`""
@@ -115,8 +117,11 @@ function Restart-ToolboxElevated {
             Start-Process -FilePath $exe -ArgumentList $argl -Verb RunAs | Out-Null
             return 0
         }
-        # Headless: wait, so the caller gets a real exit code back.
-        $proc = Start-Process -FilePath $exe -ArgumentList $argl -Verb RunAs -PassThru -Wait
+        # Headless: wait, so the caller gets a real exit code back. Not -Wait: that
+        # would also wait for what the run started, such as a restarted Explorer.
+        $proc = Start-Process -FilePath $exe -ArgumentList $argl -Verb RunAs -PassThru
+        [void]$proc.Handle
+        $proc.WaitForExit()
         return $proc.ExitCode
     } catch {
         Write-Host 'Elevation was cancelled. Toolbox needs Administrator to install software.' -ForegroundColor Yellow
