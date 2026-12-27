@@ -12,29 +12,28 @@ $TaskName = 'Toolbox re-apply'
 $RunAt    = '15:00'
 # ---------------------------------------------------------------------------
 
-$command = "`$env:TOOLBOX_PRESET='$Preset'; irm '$($Toolbox.BaseUrl)' | iex"
-$argument = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "{0}"' -f $command
+$folder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ("Toolbox\Reapply\" + [guid]::NewGuid())
+Save-ReapplySnapshot -Folder $folder -Preset $Preset
+$launcher = Join-Path $folder 'payloads\reapply-local.ps1'
+$argument = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -Preset "{1}"' -f $launcher, $Preset
 
-try {
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argument
+$exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $exe -Argument $argument
 
-    $trigger = New-ScheduledTaskTrigger -Weekly -WeeksInterval 4 -DaysOfWeek Sunday -At $RunAt
+$trigger = New-ScheduledTaskTrigger -Weekly -WeeksInterval 4 -DaysOfWeek Sunday -At $RunAt
 
-    # Runs as YOU, elevated. Not SYSTEM: half the tweaks live in HKCU, and SYSTEM
-    # would faithfully apply them to the wrong profile.
-    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" `
-                                            -LogonType Interactive -RunLevel Highest
+# Runs as YOU, elevated. Not SYSTEM: half the tweaks live in HKCU, and SYSTEM
+# would faithfully apply them to the wrong profile.
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" `
+                                        -LogonType Interactive -RunLevel Highest
 
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
-                                             -DontStopOnIdleEnd `
-                                             -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+                                         -DontStopOnIdleEnd `
+                                         -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
-                           -Principal $principal -Settings $settings -Force | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+                       -Principal $principal -Settings $settings -Force | Out-Null
 
-    Write-Log "  '$TaskName' will re-apply the '$Preset' preset every 4 weeks at $RunAt" 'ok'
-    Write-Log '  it runs hidden - check the log if you want to see what it did' 'dim'
-    Write-Log "  remove it with: Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false" 'dim'
-} catch {
-    Write-Log "  could not register the task: $($_.Exception.Message)" 'err'
-}
+Write-Log "  '$TaskName' will re-apply the '$Preset' preset every 4 weeks at $RunAt" 'ok'
+Write-Log "  pinned local release: $folder" 'dim'
+Write-Log "  remove it with: Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false" 'dim'

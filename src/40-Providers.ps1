@@ -8,7 +8,7 @@
 # --- winget ------------------------------------------------------------------
 
 # winget returns HRESULT-style codes; these all mean "nothing to do, that's ok".
-$WingetOk = @(0, -1978335189, -1978335153, -1978335212, -1978334967, -1978335135)
+$WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978335135)
 
 function Get-WingetPath {
     $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue
@@ -33,7 +33,8 @@ function Initialize-Winget {
         foreach ($u in $urls) {
             $dest = Join-Path $tmp ([IO.Path]::GetFileName(([Uri]$u).LocalPath))
             Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing
-            Add-AppxPackage -Path $dest -ErrorAction SilentlyContinue
+            try { Add-AppxPackage -Path $dest -ErrorAction Stop }
+            catch { Write-Log "  App Installer component: $_" 'warn' }
         }
         Start-Sleep -Seconds 2
         if (Get-WingetPath) { Write-Log 'winget installed.' 'ok'; return $true }
@@ -48,7 +49,7 @@ function Install-ViaWinget {
     if (-not (Initialize-Winget)) { return $false }
     $argl = "install --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity $ExtraArgs"
     $r = Invoke-Cli -FilePath (Get-WingetPath) -Arguments $argl -SuccessCodes $WingetOk
-    if (-not $r.Success -and $r.Output -match 'already installed|No newer package') { return $true }
+    if ($r.ExitCode -eq -1978334967) { Write-Log '  reboot required to finish installation' 'warn' }
     $r.Success
 }
 
@@ -57,7 +58,7 @@ function Uninstall-ViaWinget {
     $winget = Get-WingetPath
     if (-not $winget) { return $false }
     $argl = "uninstall --id $Id --exact --silent --accept-source-agreements --disable-interactivity $ExtraArgs"
-    (Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes $WingetOk).Success
+    (Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212)).Success
 }
 
 # --- chocolatey --------------------------------------------------------------
@@ -159,27 +160,33 @@ function Install-ViaDownload {
 function Uninstall-ViaAppx {
     param([string] $Id, [string] $ExtraArgs = '')
     $removed = 0
+    $failed = 0
 
-    foreach ($pkg in @(Get-AppxPackage -Name $Id -AllUsers -ErrorAction SilentlyContinue)) {
+    foreach ($pkg in @(Get-AppxPackage -Name $Id -AllUsers -ErrorAction Stop)) {
         try {
             Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
             Write-Log "  removed $($pkg.Name)" 'dim'
             $removed++
         } catch {
+            $failed++
             Write-Log "  could not remove $($pkg.Name): $($_.Exception.Message)" 'warn'
         }
     }
 
     # Drop the provisioned copy too, or the next new user profile gets it back.
-    foreach ($prov in @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+    foreach ($prov in @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
                         Where-Object { $_.DisplayName -like $Id })) {
         try {
             Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop | Out-Null
             Write-Log "  deprovisioned $($prov.DisplayName)" 'dim'
             $removed++
-        } catch { }
+        } catch {
+            $failed++
+            Write-Log "  could not deprovision package: $_" 'warn'
+        }
     }
 
+    if ($failed) { return $false }
     if ($removed -eq 0) { Write-Log '  nothing matched - already gone' 'dim' }
     $true
 }

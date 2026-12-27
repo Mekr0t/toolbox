@@ -15,7 +15,13 @@ function Save-TweakBackup {
     if (-not $Entries) { return }
     $file = Get-TweakBackupPath $Id
     if (Test-Path $file) { return }   # keep the ORIGINAL state, not the last one
-    $Entries | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file -Encoding UTF8
+    $temp = "$file.$([guid]::NewGuid()).tmp"
+    try {
+        ConvertTo-Json -InputObject $Entries -Depth 8 | Set-Content -LiteralPath $temp -Encoding UTF8 -ErrorAction Stop
+        [IO.File]::Move($temp, $file)
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+    }
 }
 
 function Get-TweakBackup {
@@ -33,125 +39,156 @@ function Get-TweakBackup {
 
 function Set-RegValue {
     param([string] $Path, [string] $Name, [string] $Type = 'DWord', $Value)
-    if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
-    New-ItemProperty -Path $Path -Name $Name -PropertyType $Type -Value $Value -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+    [Microsoft.Win32.Registry]::SetValue($key.Name, $Name, $Value, $Type)
 }
 
 function Get-RegSnapshot {
     param([string] $Path, [string] $Name)
     $snap = @{ kind = 'registry'; path = $Path; name = $Name; existed = $false; value = $null; type = 'DWord' }
-    try {
-        $item = Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop
-        $snap.existed = $true
-        $snap.value   = $item.$Name
-        $key = Get-Item -Path $Path
-        $snap.type = ('' + $key.GetValueKind($Name))
-    } catch { }
+    $snap.keyExisted = Test-Path -LiteralPath $Path -ErrorAction Stop
+    if ($snap.keyExisted) {
+        $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+        if ($key.GetValueNames() -contains $Name) {
+            $snap.type = [string]$key.GetValueKind($Name)
+            $snap.value = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+            $snap.existed = $true
+        }
+    }
     $snap
+}
+
+function Restore-RegSnapshot {
+    param([hashtable] $Entry)
+    if ($Entry.existed) {
+        Set-RegValue $Entry.path $Entry.name $Entry.type $Entry.value
+    } elseif (Test-Path -LiteralPath $Entry.path -ErrorAction Stop) {
+        $key = Get-Item -LiteralPath $Entry.path -ErrorAction Stop
+        if ($key.GetValueNames() -contains $Entry.name) {
+            # The registry provider cannot reliably address unnamed values on PS 5.1.
+            $hive, $subkey = $key.Name.Split('\', 2)
+            $base = switch ($hive) {
+                'HKEY_CURRENT_USER' { [Microsoft.Win32.Registry]::CurrentUser }
+                'HKEY_LOCAL_MACHINE' { [Microsoft.Win32.Registry]::LocalMachine }
+                default { throw "Unsupported registry hive $hive" }
+            }
+            $writable = $base.OpenSubKey($subkey, $true)
+            try { $writable.DeleteValue([string]$Entry.name) }
+            finally { if ($writable) { $writable.Dispose() } }
+        }
+        if ($Entry.removeEmptyKey -and -not $Entry.keyExisted -and
+            $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) {
+            Remove-Item -LiteralPath $Entry.path -ErrorAction Stop
+        }
+    }
 }
 
 function Set-CatalogTweak {
     param([hashtable] $Tweak)
-    $id   = Get-ItemProp $Tweak 'id' '?'
+    $ErrorActionPreference = 'Stop'
+    $id = $Tweak.id
     $name = Get-ItemProp $Tweak 'name' $id
     Write-Log "Applying tweak: $name" 'step'
     $backup = @()
-
-    foreach ($reg in @(Get-ItemProp $Tweak 'registry' @())) {
-        $path = Get-ItemProp $reg 'path' ''
-        $key  = Get-ItemProp $reg 'name' ''
-        $backup += Get-RegSnapshot -Path $path -Name $key
-        Set-RegValue -Path $path -Name $key -Type (Get-ItemProp $reg 'type' 'DWord') -Value (Get-ItemProp $reg 'value' 0)
-        Write-Log "  reg: $path\$key = $(Get-ItemProp $reg 'value' 0)" 'dim'
+    $changes = @()
+    foreach ($reg in $Tweak.registry) {
+        $snap = Get-RegSnapshot $reg.path $reg.name
+        $snap.removeEmptyKey = [bool]$reg.removeEmptyKey
+        $backup += $snap
+        $changes += @{ kind='registry'; reg=$reg }
+    }
+    foreach ($svc in $Tweak.services) {
+        try { $current = Get-Service -Name $svc.name -ErrorAction Stop }
+        catch {
+            if ($_.FullyQualifiedErrorId -notlike 'NoServiceFoundForGivenName*') { throw }
+            Write-Log "  service $($svc.name) absent, skipped" 'dim'
+            continue
+        }
+        $backup += @{ kind='service'; name=$svc.name; startup=[string]$current.StartType; running=($current.Status -eq 'Running') }
+        $changes += @{ kind='service'; name=$svc.name; startup=(Get-ItemProp $svc 'startup' 'Disabled') }
+    }
+    foreach ($task in $Tweak.tasks) {
+        $argsTask = @{ TaskPath=([IO.Path]::GetDirectoryName($task) + '\'); TaskName=[IO.Path]::GetFileName($task) }
+        try { $current = Get-ScheduledTask @argsTask -ErrorAction Stop }
+        catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+            Write-Log "  task $task absent, skipped" 'dim'
+            continue
+        }
+        if (-not $current) { continue }
+        $backup += @{ kind='task'; name=$task; enabled=($current.State -ne 'Disabled') }
+        if ($current.State -ne 'Disabled') { $changes += @{ kind='task'; params=$argsTask } }
     }
 
-    foreach ($svc in @(Get-ItemProp $Tweak 'services' @())) {
-        $svcName = Get-ItemProp $svc 'name' ''
-        $target  = Get-ItemProp $svc 'startup' 'Disabled'
-        $current = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-        if (-not $current) { Write-Log "  service $svcName not present, skipped" 'dim'; continue }
-        $backup += @{ kind = 'service'; name = $svcName; startup = ('' + $current.StartType) }
-        if ($target -eq 'Disabled') { Stop-Service -Name $svcName -Force -ErrorAction SilentlyContinue }
-        Set-Service -Name $svcName -StartupType $target -ErrorAction SilentlyContinue
-        Write-Log "  service: $svcName -> $target" 'dim'
+    # Never change an extra target that an older backup cannot restore.
+    $file = Get-TweakBackupPath $id
+    if (Test-Path -LiteralPath $file) {
+        $saved = Get-TweakBackup $id
+        foreach ($target in $backup) {
+            if (-not ($saved | Where-Object {
+                $_.kind -eq $target.kind -and $_.name -eq $target.name -and $_.path -eq $target.path
+            })) { throw "Backup for $id lacks $($target.name). Undo the old tweak before reapplying." }
+        }
+    } else {
+        Save-TweakBackup -Id $id -Entries $backup
     }
-
-    foreach ($task in @(Get-ItemProp $Tweak 'tasks' @())) {
-        try {
-            $backup += @{ kind = 'task'; name = $task }
-            Disable-ScheduledTask -TaskPath ([IO.Path]::GetDirectoryName($task) + '\') `
-                                  -TaskName ([IO.Path]::GetFileName($task)) -ErrorAction Stop | Out-Null
-            Write-Log "  task disabled: $task" 'dim'
-        } catch { Write-Log "  task $task not found" 'dim' }
+    foreach ($change in $changes) {
+        switch ($change.kind) {
+            'registry' {
+                $reg = $change.reg
+                Set-RegValue $reg.path $reg.name (Get-ItemProp $reg 'type' 'DWord') $reg.value
+                Write-Log "  reg: $($reg.path)\$($reg.name)" 'dim'
+            }
+            'service' {
+                if ($change.startup -eq 'Disabled') { Stop-Service -Name $change.name -Force }
+                Set-Service -Name $change.name -StartupType $change.startup
+            }
+            'task' {
+                $argsTask = $change.params
+                Disable-ScheduledTask @argsTask | Out-Null
+            }
+        }
     }
-
-    Save-TweakBackup -Id $id -Entries $backup
-
-    $apply = Get-ItemProp $Tweak 'apply' $null
-    if ($apply) { Invoke-Payload -Path $apply | Out-Null }
-
+    if ($Tweak.apply) { Invoke-Payload -Path $Tweak.apply | Out-Null }
     Write-Log "$name applied" 'ok'
     $true
 }
 
 function Undo-CatalogTweak {
     param([hashtable] $Tweak)
-    $id   = Get-ItemProp $Tweak 'id' '?'
-    $name = Get-ItemProp $Tweak 'name' $id
-    Write-Log "Reverting tweak: $name" 'step'
-
-    $file     = Get-TweakBackupPath $id
-    $restored = 0
-
-    if (Test-Path $file) {
-        foreach ($entry in (Get-TweakBackup $id)) {
-            switch (Get-ItemProp $entry 'kind' 'registry') {
-                'registry' {
-                    $path = Get-ItemProp $entry 'path' ''
-                    $key  = Get-ItemProp $entry 'name' ''
-                    if (Get-ItemProp $entry 'existed' $false) {
-                        Set-RegValue -Path $path -Name $key -Type (Get-ItemProp $entry 'type' 'DWord') -Value (Get-ItemProp $entry 'value' 0)
-                        Write-Log "  restored $path\$key" 'dim'
-                    } else {
-                        Remove-ItemProperty -Path $path -Name $key -Force -ErrorAction SilentlyContinue
-                        Write-Log "  removed $path\$key" 'dim'
-                    }
-                    $restored++
-                }
+    $ErrorActionPreference = 'Stop'
+    $file = Get-TweakBackupPath $Tweak.id
+    $hasBackup = Test-Path -LiteralPath $file
+    if ($hasBackup) {
+        $entries = Get-TweakBackup $Tweak.id
+        if (-not $entries) { throw "Empty backup: $file" }
+        foreach ($entry in $entries) {
+            switch ($entry.kind) {
+                'registry' { Restore-RegSnapshot $entry }
                 'service' {
-                    $svc = Get-ItemProp $entry 'name' ''
-                    Set-Service -Name $svc -StartupType (Get-ItemProp $entry 'startup' 'Manual') -ErrorAction SilentlyContinue
-                    Write-Log "  restored service $svc" 'dim'
-                    $restored++
+                    Set-Service -Name $entry.name -StartupType $entry.startup
+                    if ($entry.running) { Start-Service -Name $entry.name }
                 }
                 'task' {
-                    $t = Get-ItemProp $entry 'name' ''
-                    try {
-                        Enable-ScheduledTask -TaskPath ([IO.Path]::GetDirectoryName($t) + '\') `
-                                             -TaskName ([IO.Path]::GetFileName($t)) -ErrorAction Stop | Out-Null
-                        Write-Log "  re-enabled task $t" 'dim'
-                        $restored++
-                    } catch { }
+                    if (-not $entry.ContainsKey('enabled')) {
+                        Write-Log "  old backup lacks original state for $($entry.name), left unchanged" 'warn'
+                        continue
+                    }
+                    $task = @{ TaskPath=([IO.Path]::GetDirectoryName($entry.name) + '\'); TaskName=[IO.Path]::GetFileName($entry.name) }
+                    if ($entry.enabled) { Enable-ScheduledTask @task | Out-Null }
+                    else { Disable-ScheduledTask @task | Out-Null }
                 }
+                default { throw "Unknown backup entry in $file" }
             }
         }
-        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
-    }
-
-    # The payload runs LAST, mirroring apply (declarative changes first, payload
-    # after), so a refresh-style payload -- restarting Explorer, say -- sees the
-    # values that were just restored rather than the ones being reverted. It also
-    # has to run for payload-only tweaks, which never write a backup file at all.
-    $undo = Get-ItemProp $Tweak 'undo' $null
-    if ($undo) { Invoke-Payload -Path $undo | Out-Null }
-
-    if (-not $restored -and -not $undo) {
-        # Never applied, or already reverted. A no-op, not a failure.
-        Write-Log "$name : no backup recorded, nothing to restore" 'warn'
+    } elseif ($Tweak.registry -or $Tweak.services -or $Tweak.tasks -or -not $Tweak.undo) {
+        Write-Log "$($Tweak.id): no backup, nothing to restore" 'warn'
         return $true
     }
-
-    Write-Log "$name reverted ($restored item(s))" 'ok'
+    if ($Tweak.undo) { Invoke-Payload -Path $Tweak.undo | Out-Null }
+    if ($hasBackup) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
+    Write-Log "$($Tweak.id) reverted" 'ok'
     $true
 }
 

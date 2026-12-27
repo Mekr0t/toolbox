@@ -24,6 +24,7 @@ function Write-Log {
     )
     $stamp = Get-Date -Format 'HH:mm:ss'
     $Sync.LogQueue.Enqueue("$Level|[$stamp] $Message")
+    if (-not $Sync.LogFile) { return }
     try { Add-Content -LiteralPath $Sync.LogFile -Value "[$stamp][$Level] $Message" -Encoding UTF8 } catch { }
 }
 

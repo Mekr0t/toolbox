@@ -275,6 +275,7 @@ function Show-Toolbox {
             $Ui.StatusText.Text = $Sync.Status
             if (-not $Sync.Busy) {
                 Set-Busy $false
+                $Ui.StatusText.Text = $Sync.Status
                 if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
                 $Ui.NeedsScan = $true      # installing is what makes markers stale
             }

@@ -5,14 +5,14 @@
 # repainting. The worker touches no WPF object -- it writes to $Sync only.
 
 $WorkerFunctions = @(
-    'Write-Log', 'Set-Status', 'Test-Cmd', 'Get-RemoteText', 'Invoke-Cli',
+    'Write-Log', 'Set-Status', 'Test-Cmd', 'Get-RemoteText', 'Invoke-Cli', 'Invoke-CheckedCli',
     'ConvertTo-Hashtable', 'Get-ItemProp', 'Remove-Bom',
     'Get-WingetPath', 'Initialize-Winget', 'Install-ViaWinget', 'Uninstall-ViaWinget',
     'Initialize-Choco', 'Install-ViaChoco', 'Uninstall-ViaChoco',
     'Get-ScoopShim', 'Initialize-Scoop', 'Install-ViaScoop', 'Uninstall-ViaScoop',
-    'Install-ViaDownload', 'Uninstall-ViaAppx', 'Invoke-InstallStep', 'Invoke-UninstallStep', 'Invoke-Payload',
+    'Save-ReapplySnapshot', 'Install-ViaDownload', 'Uninstall-ViaAppx', 'Invoke-InstallStep', 'Invoke-UninstallStep', 'Invoke-Payload',
     'Install-CatalogApp', 'Uninstall-CatalogApp',
-    'Get-TweakBackupPath', 'Get-TweakBackup', 'Save-TweakBackup', 'Set-RegValue', 'Get-RegSnapshot',
+    'Get-TweakBackupPath', 'Get-TweakBackup', 'Save-TweakBackup', 'Set-RegValue', 'Get-RegSnapshot', 'Restore-RegSnapshot',
     'Set-CatalogTweak', 'Undo-CatalogTweak', 'Invoke-CatalogScript'
 )
 
@@ -23,51 +23,64 @@ function Get-WorkerPrelude {
 }
 
 $WorkerBody = {
-    $ErrorActionPreference = 'Continue'
+    $ErrorActionPreference = 'Stop'
     $ProgressPreference    = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $total = @($Plan).Count
-    $index = 0
-    $failed = 0
-    Write-Log "--- starting $total task(s) ---" 'step'
+    try {
+        $total = @($Plan).Count
+        $index = 0
+        $failed = 0
+        Write-Log "--- starting $total task(s) ---" 'step'
 
-    foreach ($action in $Plan) {
-        if ($Sync.Cancel) { Write-Log 'Cancelled by user.' 'warn'; break }
-        $index++
-        $Sync.Done     = $index
-        $Sync.Progress = [int]((($index - 1) / [Math]::Max($total, 1)) * 100)
-        $label = if ($action.Item -is [hashtable]) { $action.Item['name'] } else { '' }
-        $Sync.Status = "[$index/$total] $label"
+        foreach ($action in $Plan) {
+            if ($Sync.Cancel) { Write-Log 'Cancelled by user.' 'warn'; break }
+            $index++
+            $Sync.Done     = $index
+            $Sync.Progress = [int]((($index - 1) / [Math]::Max($total, 1)) * 100)
+            $label = if ($action.Item -is [hashtable]) { $action.Item['name'] } else { '' }
+            $Sync.Status = "[$index/$total] $label"
 
-        if ($Toolbox.DryRun) {
-            Write-Log ('[dry run] would {0}: {1}' -f $action.Kind, $label) 'warn'
-            continue
-        }
-
-        try {
-            $ok = switch ($action.Kind) {
-                'install'   { Install-CatalogApp    $action.Item }
-                'uninstall' { Uninstall-CatalogApp  $action.Item }
-                'tweak'     { Set-CatalogTweak      $action.Item }
-                'untweak'   { Undo-CatalogTweak     $action.Item }
-                'script'    { Invoke-CatalogScript  $action.Item }
-                default     { Write-Log "unknown action '$($action.Kind)'" 'err'; $false }
+            if ($Toolbox.DryRun) {
+                Write-Log ('[dry run] would {0}: {1}' -f $action.Kind, $label) 'warn'
+                continue
             }
-            if (-not $ok) { $failed++; $Sync.Failed = $failed }
-        } catch {
-            $failed++
-            $Sync.Failed = $failed
-            Write-Log "$label : $($_.Exception.Message)" 'err'
-        }
-    }
 
-    $Sync.Progress = 100
-    $Sync.Status   = 'Done'
-    $Sync.Failed   = $failed
-    if ($failed -gt 0) { Write-Log "--- finished, $failed of $total failed ---" 'warn' }
-    else               { Write-Log "--- finished, all $total succeeded ---" 'ok' }
-    $Sync.Busy = $false
+            try {
+                $ok = switch ($action.Kind) {
+                    'install'   { Install-CatalogApp    $action.Item }
+                    'uninstall' { Uninstall-CatalogApp  $action.Item }
+                    'tweak'     { Set-CatalogTweak      $action.Item }
+                    'untweak'   { Undo-CatalogTweak     $action.Item }
+                    'script'    { Invoke-CatalogScript  $action.Item }
+                    default     { Write-Log "unknown action '$($action.Kind)'" 'err'; $false }
+                }
+                if (-not $ok) { $failed++; $Sync.Failed = $failed }
+            } catch {
+                $failed++
+                $Sync.Failed = $failed
+                Write-Log "$label : $($_.Exception.Message)" 'err'
+            }
+        }
+
+        if ($index -lt $total) {
+            $Sync.Progress = [int](100 * $index / $total)
+            $Sync.Status = "Cancelled ($index of $total processed)"
+            Write-Log "--- $($Sync.Status), $failed failed ---" 'warn'
+            return
+        }
+        $Sync.Progress = 100
+        $Sync.Status   = if ($failed) { "Done ($failed failed)" } else { 'Done' }
+        $Sync.Failed   = $failed
+        if ($failed -gt 0) { Write-Log "--- finished, $failed of $total failed ---" 'warn' }
+        else               { Write-Log "--- finished, all $total succeeded ---" 'ok' }
+    } catch {
+        $Sync.Failed++
+        $Sync.Status = 'Worker failed'
+        Write-Log "Worker failed: $_" 'err'
+    } finally {
+        $Sync.Busy = $false
+    }
 }
 
 function Start-ToolboxPlan {

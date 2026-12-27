@@ -17,7 +17,7 @@
     "id": "clean-temp",
     "name": "Clean temp folders",
     "category": "Maintenance",
-    "description": "Empties %TEMP%, Windows\\Temp and the update cache",
+    "description": "Deletes loose files older than 7 days in the user and Windows Temp folders. Skips subfolders.",
     "run": "payloads/clean-temp.ps1"
   },
   {
@@ -65,7 +65,7 @@
     "id": "schedule-reapply",
     "name": "Schedule a monthly re-apply",
     "category": "Setup",
-    "description": "Task that re-runs a preset every 4 weeks, undoing what Windows Update resets",
+    "description": "Pins a local copy of Fresh install and re-runs it every 4 weeks. Register again to update.",
     "run": "payloads/schedule-reapply.ps1"
   }
 ]

@@ -5,6 +5,6 @@ foreach ($step in @(
     @{ File = 'netsh.exe';    Args = 'int ip reset' }
 )) {
     Write-Log "  $($step.File) $($step.Args)" 'dim'
-    Invoke-Cli -FilePath $step.File -Arguments $step.Args -Quiet | Out-Null
+    Invoke-CheckedCli -FilePath $step.File -Arguments $step.Args -Quiet | Out-Null
 }
 Write-Log '  network stack reset - reboot to finish' 'warn'

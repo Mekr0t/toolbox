@@ -50,7 +50,7 @@ function Invoke-Cli {
     $out = [IO.Path]::GetTempFileName()
     $err = [IO.Path]::GetTempFileName()
     try {
-        $p = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru `
+        $p = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -ErrorAction Stop `
                            -RedirectStandardOutput $out -RedirectStandardError $err
         $code = $p.ExitCode
         if (-not $Quiet) {
@@ -70,6 +70,13 @@ function Invoke-Cli {
     } finally {
         Remove-Item $out, $err -Force -ErrorAction SilentlyContinue
     }
+}
+
+function Invoke-CheckedCli {
+    param([string] $FilePath, [string] $Arguments, [int[]] $SuccessCodes = @(0), [switch] $Quiet)
+    $result = Invoke-Cli @PSBoundParameters
+    if (-not $result.Success) { throw "$FilePath failed (exit $($result.ExitCode))" }
+    $result
 }
 
 function ConvertTo-Hashtable {

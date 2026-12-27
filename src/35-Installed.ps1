@@ -35,7 +35,11 @@ function Get-InstalledIndex {
 function Get-AppxIndex {
     <#  One call for the whole Appx list. Querying per package costs ~150 ms
         each, which the debloat entries turn into seconds. #>
-    , @(Get-AppxPackage -ErrorAction SilentlyContinue)
+    try { , @(Get-AppxPackage -ErrorAction Stop) }
+    catch {
+        Write-Warning "Appx inventory unavailable. Store app detection is incomplete. $_"
+        , @()
+    }
 }
 
 function Test-AppInstalled {

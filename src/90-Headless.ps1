@@ -70,7 +70,10 @@ function Resolve-HeadlessPlan {
     )
     $plan = @()
     foreach ($pair in $order) {
-        foreach ($id in (@($wanted[$pair.K]) | Select-Object -Unique)) {
+        $seen = @{}
+        foreach ($id in $wanted[$pair.K]) {
+            if (-not $id -or $seen[$id]) { continue }
+            $seen[$id] = $true
             $item = Get-CatalogItem $pair.K $id
             if ($item) { $plan += @{ Kind = $pair.A; Item = $item } }
             else       { $unknown += "$($pair.K):$id" }

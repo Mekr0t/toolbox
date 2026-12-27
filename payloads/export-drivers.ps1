@@ -4,7 +4,7 @@ $dest = Join-Path $env:USERPROFILE ('Drivers-{0}-{1}' -f $env:COMPUTERNAME, (Get
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
 Write-Log "  exporting to $dest" 'dim'
-$r = Invoke-Cli -FilePath 'pnputil.exe' -Arguments "/export-driver * `"$dest`""
+$r = Invoke-CheckedCli -FilePath 'pnputil.exe' -Arguments "/export-driver * `"$dest`""
 
 $count = @(Get-ChildItem $dest -Directory -ErrorAction SilentlyContinue).Count
 if ($count -gt 0) {
@@ -12,5 +12,5 @@ if ($count -gt 0) {
     Write-Log ('  {0} driver packages, {1:N0} MB' -f $count, ($size / 1MB)) 'ok'
     Write-Log '  copy this folder somewhere off the machine before you wipe it' 'warn'
 } else {
-    Write-Log '  nothing exported - pnputil may need a different Windows edition' 'err'
+    throw 'nothing exported - pnputil may need a different Windows edition'
 }

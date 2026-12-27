@@ -1,6 +1,6 @@
 <#
     Builds the whole UI against the local dist\manifest.json without showing a
-    window and without touching the machine. Run this after editing src\ or the
+    window. Registry checks use disposable HKCU keys. Run this after editing src\ or the
     catalog:
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1
@@ -17,7 +17,7 @@ function Check {
     param([string] $Name, [scriptblock] $Test)
     try {
         $result = & $Test
-        if ($result -eq $false) { throw 'returned false' }
+        if ($null -eq $result -or @($result)[-1] -ne $true) { throw 'returned false' }
         Write-Host "  PASS  $Name" -ForegroundColor Green
     } catch {
         Write-Host "  FAIL  $Name -> $($_.Exception.Message)" -ForegroundColor Red
@@ -200,13 +200,17 @@ Check 'worker runs a plan end to end' {
 
 function Invoke-BuiltScript {
     param([hashtable] $Vars)
-    $Vars['TOOLBOX_BASE'] = $dist
-    foreach ($key in $Vars.Keys) { Set-Item "env:$key" $Vars[$key] }
+    $saved = @(Get-ChildItem Env:TOOLBOX_*)
     try {
+        foreach ($item in $saved) { Remove-Item -LiteralPath "Env:$($item.Name)" }
+        $env:TOOLBOX_BASE = $dist
+        $env:TOOLBOX_DRYRUN = '1'
+        foreach ($key in $Vars.Keys) { Set-Item "env:$key" $Vars[$key] }
         $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dist 'toolbox.ps1') 2>&1 | Out-String
         [pscustomobject]@{ Output = $out; ExitCode = $LASTEXITCODE }
     } finally {
-        foreach ($key in $Vars.Keys) { Remove-Item "env:$key" -ErrorAction SilentlyContinue }
+        Get-ChildItem Env:TOOLBOX_* | Remove-Item
+        foreach ($item in $saved) { Set-Item -LiteralPath "Env:$($item.Name)" -Value $item.Value }
     }
 }
 
@@ -295,7 +299,7 @@ Check 'tweak applies, undoes, and runs its payload last' {
     # Real registry round-trip against a throwaway HKCU key (no elevation
     # needed). The undo payload records the value it SEES, which is what proves
     # it ran after the restore rather than before it.
-    $key   = 'HKCU:\Software\ToolboxTest'
+    $key   = 'HKCU:\Software\ToolboxTest-' + [guid]::NewGuid()
     $probe = Join-Path $dist 'payloads\_ordertest.ps1'
     $payload = @'
 $v = (Get-ItemProperty -Path 'HKCU:\Software\ToolboxTest' -Name 'Val' -ErrorAction SilentlyContinue).Val
@@ -306,6 +310,7 @@ if ($null -ne $v) {
     try {
         New-Item -Path $key -Force | Out-Null
         New-ItemProperty -Path $key -Name 'Val' -PropertyType DWord -Value 111 -Force | Out-Null
+        $payload = $payload.Replace('HKCU:\Software\ToolboxTest', $key)
         Set-Content -LiteralPath $probe -Value $payload -Encoding UTF8
 
         $tweak = @{
@@ -398,6 +403,7 @@ Check 'headless: short listing is names only' {
 }
 
 Write-Host ''
+. (Join-Path $PSScriptRoot 'regression.ps1')
 if ($fails) {
     Write-Host "$($fails.Count) check(s) failed." -ForegroundColor Red
     exit 1

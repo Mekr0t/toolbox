@@ -26,9 +26,13 @@ if ($GitUserEmail -eq 'you@example.com') {
     Write-Log '  git identity is still the template default - edit payloads/my-dev-setup.ps1' 'warn'
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
     git config --global user.name  $GitUserName
+    if ($LASTEXITCODE -ne 0) { throw "Setup command failed ($LASTEXITCODE)" }
     git config --global user.email $GitUserEmail
+    if ($LASTEXITCODE -ne 0) { throw "Setup command failed ($LASTEXITCODE)" }
     git config --global init.defaultBranch main
+    if ($LASTEXITCODE -ne 0) { throw "Setup command failed ($LASTEXITCODE)" }
     git config --global pull.rebase true
+    if ($LASTEXITCODE -ne 0) { throw "Setup command failed ($LASTEXITCODE)" }
     Write-Log "  git configured as $GitUserName <$GitUserEmail>" 'dim'
 } else {
     Write-Log '  git is not installed yet - install it first, then re-run this' 'warn'
@@ -39,6 +43,7 @@ $sshKey = "$env:USERPROFILE\.ssh\id_ed25519"
 if ($MakeSshKey -and -not (Test-Path $sshKey)) {
     New-Item -ItemType Directory -Path "$env:USERPROFILE\.ssh" -Force | Out-Null
     ssh-keygen -t ed25519 -f $sshKey -N '""' -C "$env:COMPUTERNAME" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Setup command failed ($LASTEXITCODE)" }
     Write-Log "  new ssh key: $sshKey.pub" 'ok'
     Write-Log ('  ' + (Get-Content "$sshKey.pub" -Raw).Trim()) 'info'
 }

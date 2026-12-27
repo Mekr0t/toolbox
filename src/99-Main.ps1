@@ -17,7 +17,7 @@ try {
     Write-Host 'Check that the catalog URL is reachable:' -ForegroundColor Yellow
     Write-Host "  $($Toolbox.BaseUrl)/manifest.json" -ForegroundColor Yellow
     $exitCode = 1
-    $Toolbox.KeepOpen = $true
+    # Only interactive elevated relaunches request a pause.
 }
 
 # A relaunched run owns its console window; without this it closes on exit and

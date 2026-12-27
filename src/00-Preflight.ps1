@@ -123,10 +123,21 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
 
 # Listing the catalog changes nothing, and a dry run does not either, so
 # neither needs Administrator. Only the GUI needs an STA thread.
+if ($Toolbox.Action -notin 'install','uninstall') {
+    Write-Host 'Invalid TOOLBOX_ACTION. Use install or uninstall.' -ForegroundColor Red
+    Exit-Toolbox 2
+    return
+}
+
 $needsElevation = ($Toolbox.Mode -ne 'list') -and (-not $Toolbox.DryRun) -and (-not (Test-ToolboxAdmin))
 $needsSta       = ($Toolbox.Mode -eq 'gui') -and
                   ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA')
 
+if ($needsSta -and $Toolbox.DryRun) {
+    Write-Host 'GUI preview requires PowerShell -STA.' -ForegroundColor Yellow
+    Exit-Toolbox 2
+    return
+}
 if ($needsElevation -or $needsSta) {
     $why = @()
     if ($needsElevation) { $why += 'Administrator' }
@@ -137,5 +148,8 @@ if ($needsElevation -or $needsSta) {
     return
 }
 
-New-Item -ItemType Directory -Path $Toolbox.DataDir   -Force | Out-Null
-New-Item -ItemType Directory -Path $Toolbox.BackupDir -Force | Out-Null
+if ($Toolbox.Mode -ne 'list' -and -not $Toolbox.DryRun) {
+    New-Item -ItemType Directory -Path $Toolbox.BackupDir -Force | Out-Null
+} else {
+    $Toolbox.LogFile = $null
+}

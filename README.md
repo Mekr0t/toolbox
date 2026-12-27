@@ -21,6 +21,27 @@ Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
 
+## Upgrading to 1.1.0
+
+Update the version in your private `toolbox.config.json` before rebuilding.
+The example targets `tools.example.com` and must be customized before deployment.
+
+* The optional **Schedule a monthly re-apply** action now saves a local release
+  under `%ProgramFiles%\Toolbox\Reapply`. It checks SHA-256 hashes before each
+  run. Registration still requires a trusted source. Hashes detect subsequent
+  changes to the saved files and do not authenticate the publisher. Package
+  managers can still use the network. Re-register after upgrading to replace the
+  old `Toolbox re-apply` task. Existing tasks keep their old commands until then.
+* **Clean temp folders** only removes loose files older than seven days in the
+  local user and Windows Temp directories. It skips subfolders and links.
+* **Undo** keeps the backup if a restore step fails. Older task backups have
+  no original enabled flag, so those tasks stay unchanged with a warning.
+  Previous versions did not record the prior context menu or power plan.
+  Toolbox cannot reconstruct those values retrospectively.
+* `deploy.ps1` moves obsolete preset shortcuts and payloads referenced by the
+  previous manifest to `$HOME/.toolbox-retired/` on the host. It leaves
+  unrelated files alone and publishes the manifest last.
+
 ## Layout
 
 ```
@@ -59,8 +80,8 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.0.0",
-  "deploy": { "host": "you@your-server", "path": "/srv/toolbox" }
+  "version": "1.1.0",
+  "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
 
@@ -140,7 +161,8 @@ tweaks, then scripts, so a personal script can rely on the thing it configures
 already being there.
 
 Exit codes: `0` everything worked, `1` at least one task failed, `2` an id
-matched nothing.
+matched nothing or the action was invalid. Invalid actions abort the entire run.
+IDs are deduplicated case-insensitively.
 
 Three details worth knowing:
 
@@ -284,7 +306,7 @@ breaks hardware behaviour. Uninstall those by hand once you know what each does.
   "name": "Disable the startup sound",
   "category": "Appearance",
   "registry": [
-    { "path": "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System",
+    { "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
       "name": "DisableStartupSound", "type": "DWord", "value": 1 }
   ]
 }
@@ -314,12 +336,13 @@ Backslashes in JSON must be doubled. If an editor eats them, run
 }
 ```
 
+Throw on failure. Use Invoke-CheckedCli to reject unexpected exit codes.
 Payloads run inside the worker runspace, so `Write-Log`, `Invoke-Cli`,
 `Get-WingetPath` and friends are available:
 
 ```powershell
 Write-Log '  doing the thing' 'dim'
-Invoke-Cli -FilePath 'git' -Arguments 'clone https://github.com/me/dotfiles' | Out-Null
+Invoke-CheckedCli -FilePath 'git' -Arguments 'clone https://github.com/me/dotfiles' | Out-Null
 Write-Log '  done' 'ok'
 ```
 
@@ -343,7 +366,9 @@ the load order:
 | `10-Log.ps1` | the synchronized state shared with the worker |
 | `20-Util.ps1` | http fetch, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
+| `35-Installed.ps1` | local application inventory |
 | `40-Providers.ps1` | winget / choco / scoop / direct download |
+| `45-Snapshot.ps1` | local scheduled release and file hashes |
 | `50-Actions.ps1` | app install + uninstall |
 | `55-Tweaks.ps1` | registry, services, tasks, backup and restore |
 | `60-Worker.ps1` | the background runspace |
@@ -368,11 +393,12 @@ array is what gets injected into the worker runspace.
 powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 ```
 
-Twenty-one checks: every module loads, the XAML parses, every catalog entry
-renders, presets resolve to real ids, referenced payloads exist, a plan runs end
-to end in the worker, and the built artifact is driven headlessly in a child
-process (list mode, preset ordering, unknown ids, uninstall). It touches nothing
-on the machine -- the headless checks all run with `TOOLBOX_DRYRUN`.
+The suite checks the UI, catalog, worker and built headless entry point.
+It reads the installed application inventory and uses disposable HKCU keys for
+registry round trips. The regression tests also cover failed commands,
+cancellation, backups, scheduled copies and deployment planning. Services,
+package changes, system cleanup and power plans are simulated. No SSH
+connection is needed.
 
 To see the whole catalog without touching the server at all:
 

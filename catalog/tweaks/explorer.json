@@ -57,7 +57,10 @@
     "name": "Classic right-click menu (Win11)",
     "category": "Explorer",
     "description": "Brings back the full context menu, no 'Show more options'",
-    "apply": "payloads/classic-context-menu-apply.ps1",
-    "undo":  "payloads/classic-context-menu-undo.ps1"
+    "registry": [
+      { "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "name": "", "type": "String", "value": "", "removeEmptyKey": true }
+    ],
+    "apply": "payloads/restart-explorer.ps1",
+    "undo":  "payloads/restart-explorer.ps1"
   }
 ]

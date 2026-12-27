@@ -39,7 +39,8 @@ function Invoke-Payload {
     Write-Log "  running payload $Path" 'dim'
     $code = Get-RemoteText $Path
     $sb   = [scriptblock]::Create($code)
-    & $sb
+    $ErrorActionPreference = 'Stop'
+    & $sb | Out-Null
     $true
 }
 
