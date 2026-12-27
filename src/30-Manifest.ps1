@@ -3,7 +3,7 @@
 # =============================================================================
 
 function Get-ToolboxManifest {
-    Write-Host ("Fetching catalog from {0} ..." -f $Toolbox.BaseUrl) -ForegroundColor DarkGray
+    Write-Host ("Fetching catalog from {0} ..." -f $(if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl })) -ForegroundColor DarkGray
     $raw  = Get-RemoteText 'manifest.json'
     $data = ConvertTo-Hashtable ($raw | ConvertFrom-Json)
 

@@ -1,0 +1,143 @@
+# Push a tag vX.Y.Z (on main) -> test -> build -> approval -> sign, publish,
+# verify the live site -> GitHub release.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.tag.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is a release id on main
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=${TAG#v}
+          [[ ${#id} -le 64 && $id =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+(\.[a-z0-9]+)*)?$ ]] ||
+            { echo "not a release tag: $TAG"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "$TAG is not on main"; exit 1; }
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [check, ci]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the unsigned release
+        shell: powershell
+        env:
+          RELEASE_ID: ${{ needs.check.outputs.id }}
+          BASE_URL: ${{ vars.BASE_URL }}
+        run: |
+          if ($env:BASE_URL -notmatch '^https://') { throw 'set the repository variable BASE_URL (https://...)' }
+          Copy-Item toolbox.config.example.json toolbox.config.json
+          .\build.ps1 -Release -Version $env:RELEASE_ID -BaseUrl $env:BASE_URL
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: dist/
+          if-no-files-found: error
+
+  deploy:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      RELEASE_ID: ${{ needs.check.outputs.id }}
+      BASE_URL: ${{ vars.BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: release
+      - name: Sign
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: pwsh -NoProfile -File tools/sign-release.ps1 -Path release -Expect "$RELEASE_ID"
+      - name: Verify against keys/
+        run: pwsh -NoProfile -File tools/verify-release.ps1 -Path release -Expect "$RELEASE_ID"
+      - name: Pack
+        run: |
+          (cd release && find . -type f | sed 's|^\./||' | LC_ALL=C sort) >files.txt
+          tar --format=ustar -cf release.tar -C release -T files.txt
+      - name: Publish
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          [[ $DEPLOY_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && $DEPLOY_USER =~ ^[a-z_][a-z0-9_-]*$ ]] ||
+            { echo 'DEPLOY_HOST or DEPLOY_USER is missing or invalid'; exit 1; }
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' >"$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >"$RUNNER_TEMP/known_hosts"
+          chmod 600 "$RUNNER_TEMP/deploy_key"
+          ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "publish $RELEASE_ID" <release.tar
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+      - name: Verify the live site
+        run: pwsh -NoProfile -File tools/verify-release.ps1 -Url "$BASE_URL" -Expect "$RELEASE_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: release/
+          if-no-files-found: error
+
+  github-release:
+    needs: [check, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          RELEASE_ID: ${{ needs.check.outputs.id }}
+        run: |
+          (cd release && zip -qr "../toolbox-$RELEASE_ID.zip" .)
+          flags=()
+          [[ $RELEASE_ID != *-* ]] || flags+=(--prerelease)
+          gh release create "$TAG" "toolbox-$RELEASE_ID.zip" release/SHA256SUMS release/SHA256SUMS.sig \
+            --verify-tag --title "Toolbox $RELEASE_ID" --generate-notes "${flags[@]}"

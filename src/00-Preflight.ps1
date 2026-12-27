@@ -18,6 +18,19 @@ $Toolbox = @{
 # Local development override:  $env:TOOLBOX_BASE = 'http://localhost:8080'
 if ($env:TOOLBOX_BASE) { $Toolbox.BaseUrl = $env:TOOLBOX_BASE.TrimEnd('/') }
 
+# Filled in by build.ps1. A release build reads only its own immutable folder on
+# a web server; a folder base is already a copy of one release.
+$Toolbox.ReleaseId = '{{RELEASE_ID}}'
+$Toolbox.ContentBase = if ($Toolbox.ReleaseId -and $Toolbox.BaseUrl -match '^https?://') {
+    '{0}/r/{1}' -f $Toolbox.BaseUrl, $Toolbox.ReleaseId
+} else { $Toolbox.BaseUrl }
+
+# What Get-RemoteText accepts from that location, see Get-TextHash.
+$Toolbox.Files = @{
+    #{{FILE_HASHES}}
+}
+$Toolbox.SelfHash = '{{SELF_HASH}}'
+
 $Toolbox.BackupDir = Join-Path $Toolbox.DataDir 'backups'
 $Toolbox.HistoryDir = Join-Path $Toolbox.DataDir 'history'
 $Toolbox.LogFile   = Join-Path $Toolbox.DataDir ('toolbox-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))
@@ -101,8 +114,10 @@ function Get-EnvCarryOver {
 function Get-ElevatedCommand {
     param([string] $File)
     $prefix = Get-EnvCarryOver
+    # ContentBase, so the elevated window runs the release that is running now.
+    $url = if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl }
     if ($File) { "$prefix; & '$($File.Replace("'", "''"))'" }
-    else       { "$prefix; irm '$($Toolbox.BaseUrl.Replace("'", "''"))' | iex" }
+    else       { "$prefix; irm '$($url.Replace("'", "''"))' | iex" }
 }
 
 function Restart-ToolboxElevated {
@@ -166,7 +181,8 @@ function Restart-ToolboxInline {
     # The child inherits the environment, so TOOLBOX_* needs no carrying over.
     param([string] $File)
     $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $argl = Get-InlineArguments -Mode $Toolbox.Mode -File $File -BaseUrl $Toolbox.BaseUrl
+    $url  = if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl }
+    $argl = Get-InlineArguments -Mode $Toolbox.Mode -File $File -BaseUrl $url
     # 5.1 would load PowerShell 7 modules from an inherited PSModulePath. Without
     # the variable it builds its own default.
     $modules = $env:PSModulePath

@@ -17,7 +17,7 @@ try {
     Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
     Write-Host ''
     Write-Host 'Check that the catalog URL is reachable:' -ForegroundColor Yellow
-    Write-Host "  $($Toolbox.BaseUrl)/manifest.json" -ForegroundColor Yellow
+    Write-Host "  $($Toolbox.ContentBase)/manifest.json" -ForegroundColor Yellow
     $exitCode = 1
     # Only interactive elevated relaunches request a pause.
 }

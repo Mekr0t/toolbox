@@ -1,0 +1,406 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+#  Toolbox :: publishes signed releases. Install as <ROOT>/bin/toolbox-release,
+#  with the public key next to it as release-key.pem.
+#
+#    toolbox-release publish <id>     # tar on stdin, then activate
+#    toolbox-release activate <id>
+#    toolbox-release rollback         # the previously activated release
+#    toolbox-release list
+#    toolbox-release --ssh            # forced command: the same four, taken
+#                                     # from SSH_ORIGINAL_COMMAND
+#
+#  Layout: dist/r/<id>/ never changes once written. Activation copies
+#  manifest.json, toolbox.ps1 and the preset scripts to dist/ and writes
+#  dist/r/current. Nothing in dist changes unless a release verifies.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+export LC_ALL=C
+umask 022
+unset TAR_OPTIONS CDPATH GLOBIGNORE
+
+DEFAULT_ROOT=/srv/toolbox
+SSH_PATH=/usr/local/bin:/usr/bin:/bin
+ID_RE='[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+(\.[a-z0-9]+)*)?'
+FILE_RE='^(RELEASE|toolbox\.ps1|manifest\.json|SHA256SUMS|SHA256SUMS\.sig|payloads/[A-Za-z0-9_][A-Za-z0-9_-]*\.ps1|[A-Za-z0-9][A-Za-z0-9_-]*/toolbox\.ps1)$'
+DIR_RE='^[A-Za-z0-9][A-Za-z0-9_-]*$'
+# The first line build.ps1 writes into a preset script; meant literally.
+# shellcheck disable=SC2016
+PRESET_HEAD='$env:TOOLBOX_PRESET = '"'"
+
+die() {
+    printf 'toolbox-release: %s\n' "$*" >&2
+    exit 1
+}
+
+valid_id() {
+    local re="^($ID_RE)\$"
+    [[ ${#1} -le 64 && $1 =~ $re ]]
+}
+
+# --- arguments ----------------------------------------------------------------
+# The environment may override the paths and limits, but never for the ssh key.
+
+cmd=
+id=
+if [[ $# -eq 1 && $1 == --ssh ]]; then
+    PATH=$SSH_PATH
+    ROOT=$DEFAULT_ROOT
+    MAX_BYTES=$((20 * 1024 * 1024))
+    KEEP=10
+    LOCK_WAIT=60
+    request=${SSH_ORIGINAL_COMMAND-}
+    # Anchored on the whole string, so a second line or a ';' never matches.
+    request_re="^((publish|activate) $ID_RE|rollback|list)\$"
+    [[ $request =~ $request_re ]] || die 'refused: expected publish <id>, activate <id>, rollback or list'
+    cmd=${request%% *}
+    [[ $request == *' '* ]] && id=${request#* }
+else
+    ROOT=${ROOT:-$DEFAULT_ROOT}
+    MAX_BYTES=${MAX_BYTES:-$((20 * 1024 * 1024))}
+    KEEP=${KEEP:-10}
+    LOCK_WAIT=${LOCK_WAIT:-60}
+    [[ $# -ge 1 ]] || die 'usage: toolbox-release publish <id> | activate <id> | rollback | list | --ssh'
+    cmd=$1
+    case $cmd in
+        publish | activate) [[ $# -eq 2 ]] || die "usage: toolbox-release $cmd <id>" ;;
+        rollback | list) [[ $# -eq 1 ]] || die "usage: toolbox-release $cmd" ;;
+        *) die 'unknown command' ;;
+    esac
+    id=${2-}
+fi
+if [[ $cmd == publish || $cmd == activate ]]; then
+    valid_id "$id" || die 'invalid release id'
+fi
+
+DIST=$ROOT/dist
+RELEASES=$DIST/r
+STATE=$ROOT/state
+TMP=$ROOT/tmp
+KEY=$ROOT/bin/release-key.pem
+LOG=$STATE/activated.log
+
+work=
+pending=()
+cleanup() {
+    local file
+    if [[ -n $work ]]; then
+        rm -rf -- "$work"
+    fi
+    for file in ${pending[@]+"${pending[@]}"}; do
+        rm -f -- "$file"
+    done
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM PIPE
+
+[[ -d $ROOT && -d $DIST ]] || die "$DIST does not exist"
+
+# --- verification -------------------------------------------------------------
+
+# Everything about a release folder that can be trusted comes from here: names,
+# signature, every byte and the id.
+verify_release() {
+    local dir=$1 want=$2 path rel file hash list
+    [[ -d $dir && ! -L $dir ]] || die "release $want is not a directory"
+    [[ -f $KEY ]] || die "no public key at $KEY"
+    while IFS= read -r -d '' path; do
+        rel=${path#"$dir"/}
+        if [[ -L $path ]]; then
+            die 'the release contains a link'
+        elif [[ -d $path ]]; then
+            [[ $rel =~ $DIR_RE && $rel != r ]] || die "unexpected directory: $rel"
+        elif [[ -f $path ]]; then
+            [[ $rel =~ $FILE_RE && $rel != r/* ]] || die "unexpected file: $rel"
+        else
+            die 'the release contains a special file'
+        fi
+    done < <(find "$dir" -mindepth 1 -print0)
+    [[ -z $(find "$dir" -mindepth 1 -type d -empty) ]] || die 'the release contains an empty directory'
+    for file in RELEASE toolbox.ps1 manifest.json SHA256SUMS; do
+        [[ -f $dir/$file ]] || die "the release has no $file"
+    done
+    [[ -f $dir/SHA256SUMS.sig ]] || die 'the release is not signed'
+
+    (($(wc -c <"$dir/SHA256SUMS.sig") <= 2048)) || die 'the signature file is too large'
+    tr -d '\r\n' <"$dir/SHA256SUMS.sig" | openssl base64 -d -A >"$work/signature.bin" 2>/dev/null ||
+        die 'the signature is not base64'
+    openssl dgst -sha256 -verify "$KEY" -signature "$work/signature.bin" "$dir/SHA256SUMS" >/dev/null 2>&1 ||
+        die 'the signature does not verify'
+
+    # Rebuild the list from the files and require the same bytes: that rejects
+    # changed, missing, extra and reordered entries at once.
+    list=$(cd -- "$dir" && find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sig | sed 's|^\./||' | sort)
+    while IFS= read -r file; do
+        hash=$(sha256sum <"$dir/$file")
+        printf '%s  %s\n' "${hash:0:64}" "$file"
+    done <<<"$list" >"$work/sums"
+    cmp -s -- "$work/sums" "$dir/SHA256SUMS" || die 'the files do not match SHA256SUMS'
+    printf '%s' "$want" | cmp -s - "$dir/RELEASE" || die "RELEASE is not $want"
+}
+
+# Looked at before anything is extracted.
+check_archive() {
+    local tar=$1 names listing line type size total=0 count=0 name
+    # From stdin, so tar does not silently decompress.
+    names=$(tar -tPf - --quoting-style=escape <"$tar" 2>/dev/null) || die 'the input is not a tar archive'
+    listing=$(tar -tvPf - --numeric-owner --quoting-style=escape <"$tar" 2>/dev/null) || die 'the input is not a tar archive'
+    [[ -n $names ]] || die 'the archive is empty'
+
+    while IFS= read -r line; do
+        type=${line:0:1}
+        [[ $type == - || $type == d ]] || die 'the archive contains a link or special file'
+        read -r _ _ size _ <<<"$line"
+        [[ $size =~ ^[0-9]{1,12}$ ]] || die 'the archive listing cannot be read'
+        total=$((total + 10#$size))
+        ((total <= MAX_BYTES)) || die 'the archive unpacks to more than the size limit'
+        count=$((count + 1))
+        ((count <= 500)) || die 'the archive has too many entries'
+    done <<<"$listing"
+
+    while IFS= read -r name; do
+        if [[ $name == */ ]]; then
+            name=${name%/}
+            [[ $name =~ $DIR_RE && $name != r ]] || die 'the archive contains a directory name that is not allowed'
+        else
+            [[ $name =~ $FILE_RE && $name != r/* ]] || die 'the archive contains a file name that is not allowed'
+        fi
+    done <<<"$names"
+    [[ -z $(sort <<<"$names" | uniq -d) ]] || die 'the archive contains a name twice'
+}
+
+# --- state ----------------------------------------------------------------------
+
+lock() {
+    command -v flock >/dev/null 2>&1 || die 'flock is not installed'
+    mkdir -p -- "$STATE"
+    exec 9>>"$STATE/lock"
+    flock -w "$LOCK_WAIT" 9 || die 'another release operation is running'
+}
+
+current_id() {
+    local value=
+    if [[ -f $RELEASES/current ]]; then
+        value=$(<"$RELEASES/current")
+    fi
+    if valid_id "$value"; then
+        printf '%s' "$value"
+    fi
+}
+
+# Activated releases, oldest first; rollback walks back through them.
+activated=()
+read_activated() {
+    local line
+    activated=()
+    [[ -f $LOG ]] || return 0
+    while IFS= read -r line; do
+        if valid_id "$line"; then
+            activated+=("$line")
+        fi
+    done <"$LOG"
+}
+
+write_activated() {
+    local temp
+    temp=$(mktemp "$STATE/.log.XXXXXXXX")
+    pending+=("$temp")
+    printf '%s\n' "${activated[@]}" | tail -n 100 >"$temp"
+    mv -f -- "$temp" "$LOG"
+}
+
+previous_id() {
+    local active=$1 i
+    for ((i = ${#activated[@]} - 1; i >= 0; i--)); do
+        if [[ ${activated[i]} != "$active" ]]; then
+            printf '%s' "${activated[i]}"
+            return 0
+        fi
+    done
+}
+
+# Newest first, by the time they were published.
+release_ids() {
+    local name
+    [[ -d $RELEASES ]] || return 0
+    while IFS= read -r name; do
+        if valid_id "$name" && [[ -d $RELEASES/$name && ! -L $RELEASES/$name ]]; then
+            printf '%s\n' "$name"
+        fi
+    # ids are validated above, so ls output is safe to split into lines
+    done < <(ls -1t -- "$RELEASES")
+}
+
+presets_of() {
+    local file name
+    for file in "$1"/*/toolbox.ps1; do
+        [[ -f $file ]] || continue
+        name=${file%/toolbox.ps1}
+        name=${name##*/}
+        if [[ $name =~ $DIR_RE && $name != r && $name != payloads ]]; then
+            printf '%s\n' "$name"
+        fi
+    done
+}
+
+# --- activation -------------------------------------------------------------------
+
+put_file() {
+    local source=$1 target=$2 temp
+    temp=$(mktemp "${target%/*}/.tmp.XXXXXXXX")
+    pending+=("$temp")
+    cp -- "$source" "$temp"
+    chmod 644 "$temp"
+    mv -f -- "$temp" "$target"
+}
+
+# $2 = record (normal) or keep (rollback has set the list itself)
+activate() {
+    local want=$1 mode=$2 release=$RELEASES/$1 before name head old=() new=()
+    [[ -d $release && ! -L $release ]] || die "no such release: $want"
+    verify_release "$release" "$want"
+    before=$(current_id)
+
+    mapfile -t new < <(presets_of "$release")
+    if [[ -n $before && -d $RELEASES/$before ]]; then
+        mapfile -t old < <(presets_of "$RELEASES/$before")
+    else
+        # First release on a dist of the old layout: only folders whose script
+        # starts like a generated preset.
+        while IFS= read -r name; do
+            head=
+            IFS= read -r head <"$DIST/$name/toolbox.ps1" || true
+            if [[ $head == "$PRESET_HEAD"* ]]; then
+                old+=("$name")
+            fi
+        done < <(presets_of "$DIST")
+    fi
+
+    # Refuse before the first write, not halfway through.
+    for name in manifest.json toolbox.ps1 r/current; do
+        [[ ! -d $DIST/$name ]] || die "$DIST/$name is a directory"
+    done
+    for name in ${new[@]+"${new[@]}"}; do
+        [[ ! -L $DIST/$name ]] || die "$DIST/$name is a link"
+        [[ ! -e $DIST/$name || -d $DIST/$name ]] || die "$DIST/$name is not a directory"
+        [[ ! -d $DIST/$name/toolbox.ps1 ]] || die "$DIST/$name/toolbox.ps1 is a directory"
+    done
+
+    # Each file is atomic, and toolbox.ps1 reads content only from its own
+    # r/<id>/, so a client is consistent at any point in between.
+    put_file "$release/manifest.json" "$DIST/manifest.json"
+    for name in ${new[@]+"${new[@]}"}; do
+        mkdir -p -- "$DIST/$name"
+        chmod 755 "$DIST/$name"
+        put_file "$release/$name/toolbox.ps1" "$DIST/$name/toolbox.ps1"
+    done
+    put_file "$release/toolbox.ps1" "$DIST/toolbox.ps1"
+    # Before r/current changes: a run that dies here is repeated against the same
+    # previous release and still knows which presets to retire.
+    for name in ${old[@]+"${old[@]}"}; do
+        [[ " ${new[*]-} " != *" $name "* ]] || continue
+        [[ -d $DIST/$name && ! -L $DIST/$name ]] || continue
+        rm -f -- "$DIST/$name/toolbox.ps1"
+        rmdir -- "$DIST/$name" 2>/dev/null || true
+    done
+
+    printf '%s' "$want" >"$work/current"
+    put_file "$work/current" "$RELEASES/current"
+
+    if [[ $mode == record ]]; then
+        read_activated
+        if [[ ${#activated[@]} -eq 0 && -n $before && $before != "$want" ]]; then
+            activated=("$before")
+        fi
+        if [[ ${#activated[@]} -eq 0 || ${activated[-1]} != "$want" ]]; then
+            activated+=("$want")
+        fi
+    fi
+    write_activated
+    printf 'active release: %s\n' "$want"
+}
+
+prune() {
+    local active previous name index=0
+    active=$(current_id)
+    read_activated
+    previous=$(previous_id "$active")
+    while IFS= read -r name; do
+        index=$((index + 1))
+        if ((index > KEEP)) && [[ $name != "$active" && $name != "$previous" ]]; then
+            rm -rf -- "${RELEASES:?}/$name"
+            printf 'removed old release: %s\n' "$name"
+        fi
+    done < <(release_ids)
+}
+
+# --- commands -------------------------------------------------------------------
+
+publish() {
+    local size
+    mkdir -p -- "$TMP"
+    work=$(mktemp -d "$TMP/publish.XXXXXXXX")
+    # Before the lock: a slow upload must not block a rollback.
+    head -c $((MAX_BYTES + 1)) >"$work/upload.tar"
+    size=$(wc -c <"$work/upload.tar")
+    ((size <= MAX_BYTES)) || die "the input is larger than $MAX_BYTES bytes"
+    ((size > 0)) || die 'no input'
+    check_archive "$work/upload.tar"
+
+    mkdir -- "$work/release"
+    tar -xf - -C "$work/release" --no-same-owner --no-same-permissions <"$work/upload.tar" || die 'cannot unpack the archive'
+    # The archive may carry any mode; find has to enter every directory.
+    chmod -R u+rwX -- "$work/release"
+    # The web server container reads these as another user.
+    find "$work/release" -type d -exec chmod 755 {} +
+    find "$work/release" -type f -exec chmod 644 {} +
+    verify_release "$work/release" "$id"
+
+    lock
+    if [[ -e $RELEASES/$id || -L $RELEASES/$id ]]; then
+        if [[ ! -d $RELEASES/$id || -L $RELEASES/$id ]] ||
+            ! diff -rq -- "$work/release" "$RELEASES/$id" >/dev/null 2>&1; then
+            die "release $id already exists with different content"
+        fi
+        printf 'release %s is already there, identical\n' "$id"
+    else
+        mkdir -p -- "$RELEASES"
+        chmod 755 "$RELEASES"
+        touch "$work/release"
+        mv -T -- "$work/release" "$RELEASES/$id"
+    fi
+    activate "$id" record
+    prune
+}
+
+case $cmd in
+    publish) publish ;;
+    activate)
+        mkdir -p -- "$TMP"
+        work=$(mktemp -d "$TMP/activate.XXXXXXXX")
+        lock
+        activate "$id" record
+        ;;
+    rollback)
+        mkdir -p -- "$TMP"
+        work=$(mktemp -d "$TMP/rollback.XXXXXXXX")
+        lock
+        active=$(current_id)
+        read_activated
+        while [[ ${#activated[@]} -gt 0 && ${activated[-1]} == "$active" ]]; do
+            unset 'activated[-1]'
+        done
+        [[ ${#activated[@]} -gt 0 ]] || die 'there is no previous release'
+        activate "${activated[-1]}" keep
+        ;;
+    list)
+        active=$(current_id)
+        while IFS= read -r name; do
+            if [[ $name == "$active" ]]; then
+                printf '%s (active)\n' "$name"
+            else
+                printf '%s\n' "$name"
+            fi
+        done < <(release_ids)
+        ;;
+esac

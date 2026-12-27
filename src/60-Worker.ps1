@@ -6,7 +6,7 @@
 
 $WorkerFunctions = @(
     'Write-Log', 'Set-Status', 'Test-Cmd', 'Get-RemoteText', 'Invoke-Cli', 'Invoke-CheckedCli',
-    'ConvertTo-Hashtable', 'Get-ItemProp', 'Remove-Bom',
+    'ConvertTo-Hashtable', 'Get-ItemProp', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash',
     'Get-WingetPath', 'Initialize-Winget', 'Install-ViaWinget', 'Uninstall-ViaWinget',
     'Initialize-Choco', 'Install-ViaChoco', 'Uninstall-ViaChoco',
     'Get-ScoopShim', 'Initialize-Scoop', 'Install-ViaScoop', 'Uninstall-ViaScoop',

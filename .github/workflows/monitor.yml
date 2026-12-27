@@ -1,0 +1,33 @@
+# The live site still serves a signed, consistent release. A failed run is the
+# notification (GitHub mails it).
+name: monitor
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the live release
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+        run: |
+          for attempt in 1 2 3 4; do
+            if pwsh -NoProfile -File tools/verify-release.ps1 -Url "$BASE_URL"; then exit 0; fi
+            if [[ $attempt != 4 ]]; then sleep 90; fi
+          done
+          exit 1

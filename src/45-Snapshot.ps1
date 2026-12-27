@@ -21,7 +21,9 @@ function Save-ReapplySnapshot {
         $text = if ($file -eq 'manifest.json') { $manifest } else { Get-RemoteText $file }
         if (-not $text) { throw "Missing $file" }
         $dest = Join-Path $folder $file
-        Set-Content -LiteralPath $dest -Value $text -Encoding UTF8
+        # Exactly this text: Set-Content appends a line break, and the saved copy
+        # would then fail its own hash check. The BOM makes 5.1 read it as UTF-8.
+        [IO.File]::WriteAllText($dest, $text, (New-Object Text.UTF8Encoding($true)))
         $hashes[$file] = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
     }
     $hashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'hashes.json') -Encoding UTF8

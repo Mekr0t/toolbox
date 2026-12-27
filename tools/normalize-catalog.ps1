@@ -22,7 +22,7 @@ foreach ($file in Get-ChildItem $Path -Recurse -Filter *.json) {
     $fixed = $fixed.Replace($bs, $bs + $bs)
 
     if ($fixed -ne $text) {
-        # No BOM: Get-Content tolerates one, but jq in build.sh does not.
+        # No BOM: not every JSON reader accepts one.
         [IO.File]::WriteAllText($file.FullName, $fixed, (New-Object Text.UTF8Encoding($false)))
         Write-Host "  fixed  $($file.Name)" -ForegroundColor Yellow
         $changed++

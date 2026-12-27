@@ -205,17 +205,6 @@ Check 'cleanup targets only old loose files in Temp' {
     ($probe.removed -join ',') -eq 'old,old' -and -not ($probe.scanned -notmatch '\\Temp$')
 }
 
-Check 'deploy retires old catalog files only' {
-    . (Join-Path $PSScriptRoot 'deploy-plan.ps1')
-    $previous = @{
-        presets=@(@{id='dev'},@{id='removed'},@{id='../outside'})
-        tweaks=@(@{apply='payloads/retired.ps1';undo='payloads/restart-explorer.ps1'})
-        scripts=@(@{run='payloads/../outside.ps1'},@{run='payloads/retired.ps1'})
-    }
-    $retired = @(Get-ObsoleteToolboxFiles $previous $dist)
-    ($retired -join ',') -eq 'payloads/retired.ps1,removed/toolbox.ps1'
-}
-
 Check 'failed undo payload keeps backup for retry' {
     $id = [guid]::NewGuid().ToString()
     $file = Get-TweakBackupPath $id

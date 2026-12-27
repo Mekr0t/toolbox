@@ -21,6 +21,26 @@ Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
 
+## Upgrading to 1.3.0
+
+Releases are now versioned, signed and published by GitHub (or `deploy.ps1`),
+see **Releases**. Do these once, in this order:
+
+1. Set `version` in your private `toolbox.config.json` to `1.3.0`.
+2. Create the signing key and commit the public half (**Releases**, *First setup*).
+3. Install the server script and the public key (**Server setup**). Until then
+   nothing can be published; the old files keep being served.
+4. Publish `1.3.0`, by tag or with `.\deploy.ps1`.
+
+* `toolbox.ps1` now carries the hash of the catalog and of every payload and
+  refuses anything else. After changing either, publish a new version.
+* `build.sh` is gone: it could not produce these releases.
+* `deploy.ps1` no longer copies files with `scp`. Removed presets are retired by
+  the server script; the root `payloads/` folder of 1.2 stays for sessions that
+  were already open.
+* Scheduled re-apply copies made by 1.1 and 1.2 keep working as they are.
+  Register again to move them to 1.3.0.
+
 ## Upgrading to 1.2.0
 
 Update the version in your private `toolbox.config.json`, rebuild and deploy.
@@ -69,9 +89,24 @@ catalog/            the part you actually edit -- one JSON file per category
   presets.json      named bundles ("Dev machine", "Gaming rig", ...)
 payloads/           .ps1 files that catalog entries pull in for anything complex
 src/                the GUI itself, concatenated in filename order at build time
-dist/               generated -- this is what gets uploaded
-server/             Caddy + docker compose for the Linux side
-tools/              build helpers, smoke test, offline preview
+dist/               generated -- one build, or one release
+keys/               public half of the release signing key
+server/             Caddy + docker compose, and the toolbox-release script
+tools/              release signing and checking, tests, offline preview
+.github/workflows/  ci, release, rollback, monitor
+```
+
+On the server:
+
+```
+/srv/toolbox/
+  bin/              toolbox-release, release-key.pem
+  dist/             what the web server serves
+    r/<version>/    one complete release, never changed once written
+    r/current       the active version
+    toolbox.ps1, manifest.json, <preset>/toolbox.ps1   copies of the active one
+  state/            lock and activation log
+  tmp/              uploads being checked
 ```
 
 ## Setup
@@ -82,7 +117,7 @@ cd toolbox
 copy toolbox.config.example.json toolbox.config.json   # then set baseUrl
 .\build.ps1
 powershell -NoProfile -STA -File .\tools\preview.ps1   # look at it, no deploy
-.\deploy.ps1                                           # build + scp to the server
+.\deploy.ps1                                           # build, sign, publish
 ```
 
 Two files are yours and are gitignored, each with an `.example` beside it:
@@ -97,13 +132,14 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
 
 `baseUrl` is baked into the built script, so the GUI knows where to fetch the
-catalog and payloads from. Change it, rebuild, redeploy.
+catalog and payloads from. Change it, rebuild, redeploy. GitHub builds do not
+see this file: they use the repository variable `BASE_URL`.
 
 ## Server setup
 
@@ -112,13 +148,32 @@ On the Linux box:
 ```bash
 git clone <this repo> /srv/toolbox && cd /srv/toolbox
 cp server/.env.example server/.env      # set TOOLBOX_DOMAIN
+mkdir -p dist bin
 cd server && docker compose up -d
 ```
 
-The compose file mounts `../dist`, so the repo root on the server must be the
-same folder your `dist/` lands in -- that is why `deploy.path` is
-`/srv/toolbox/dist`. Either push it from Windows with `.\deploy.ps1`, or build
-in place on the server with `./build.sh` (needs `jq`).
+Then the release script and the public key (`keys/release.pub.pem`, after you
+created and committed it). Run these again when either changes:
+
+```bash
+install -m 755 server/toolbox-release bin/toolbox-release
+install -m 644 keys/release.pub.pem bin/release-key.pem
+```
+
+It needs bash, GNU tar, openssl, flock, find and diff. The account that
+publishes must be able to write `/srv/toolbox` (`dist`, `state`, `tmp`),
+including files an earlier `scp` left there. Caddy and the compose file need no
+change. `deploy.path` stays `/srv/toolbox/dist`, and the script expects its
+default root, `/srv/toolbox`.
+
+For GitHub give it a key of its own that can do nothing else, in
+`~/.ssh/authorized_keys` (one line):
+
+```
+restrict,command="/srv/toolbox/bin/toolbox-release --ssh" ssh-ed25519 AAAA... toolbox-github
+```
+
+That key can run `publish <id>`, `activate <id>`, `rollback` and `list`.
 
 Point an A record at the box. Caddy gets the certificate itself. The Caddyfile
 maps `/` to `toolbox.ps1` and forces `text/plain`, which is what makes the bare
@@ -126,18 +181,122 @@ maps `/` to `toolbox.ps1` and forces `text/plain`, which is what makes the bare
 
 ### Keeping it private
 
-It is your catalog on the public internet, so pick one:
+The repository and the releases are public here. If your catalog must not be,
+bind Caddy to a Tailscale / WireGuard address, or add a
+`@home remote_ip 1.2.3.4` matcher in the Caddyfile. Basic auth technically works
+but breaks the one-liner, since `irm` would need credentials passed in.
 
-- **Secret path** -- set `baseUrl` to `https://tools.example.com/s/8f3a...` and
-  deploy into `/srv/toolbox/s/8f3a...`. The try_files rule already handles
-  subdirectories, and the one-liner stays short. Simplest option that keeps the
-  `irm | iex` UX.
-- **Tailscale / WireGuard** -- bind Caddy to the tailnet address only. Most
-  private, but the target machine has to be on your VPN before it can bootstrap.
-- **IP allowlist** -- add a `@home remote_ip 1.2.3.4` matcher in the Caddyfile.
+## Releases
 
-Basic auth technically works but breaks the one-liner, since `irm` would need
-credentials passed in.
+A release is one folder: `RELEASE` (the version), `toolbox.ps1`,
+`manifest.json`, `payloads/`, the preset scripts, `SHA256SUMS` and
+`SHA256SUMS.sig` (RSA 3072, SHA-256). The server accepts it only when the
+signature and every file check out, keeps the newest ten, and switches between
+them file by file. A running `toolbox.ps1` reads content only from
+`<baseUrl>/r/<its version>/`, so it never mixes two releases, also in the middle
+of an activation.
+
+Versions look like `1.3.0` or `1.3.0-rc.1`. There is no staging: a pre-release
+goes live like any other.
+
+### Publishing
+
+```powershell
+git tag v1.3.0
+git push origin v1.3.0
+```
+
+The tag must be on `main`. GitHub tests, builds, then waits: **approve the
+`production` deployment**. After that it signs, publishes, checks the live site
+and creates a GitHub release with a zip, `SHA256SUMS` and the signature.
+
+A version can be published once. To retry after a failure use *Re-run failed
+jobs*, which keeps the built files; a new build of the same version differs
+(timestamps) and is refused, so pick the next version instead.
+
+From your PC, without GitHub:
+
+```powershell
+.\deploy.ps1                 # version from toolbox.config.json
+.\deploy.ps1 -SkipBuild      # send the same dist\ again after a failed upload
+.\deploy.ps1 -List
+```
+
+### Rolling back
+
+Run the **rollback** workflow (empty id = the previously active release, needs
+approval), or `.\deploy.ps1 -Rollback` / `.\deploy.ps1 -Activate 1.3.0`.
+Rolling back twice goes two releases back.
+
+### What the signature protects, and what it does not
+
+It protects against a half-updated or damaged server, mixed versions, a changed
+catalog or payload, and a stolen deploy SSH key: that key can publish only what
+the release key signed. It can still activate an **older** signed release.
+
+It does **not** protect a plain `irm https://host | iex`. That runs whatever the
+server sends, and a server that is compromised can send a different
+`toolbox.ps1` with different hashes in it. HTTPS and your control of the box are
+all that stands there. `-Url` verification and the monitor notice it later, and
+only if the server shows them the same thing.
+
+Also outside its reach: what winget, Chocolatey, Scoop and direct downloads
+install, and anyone who can push to `main` and get a release approved.
+
+### Starting with a check: start-verified.ps1
+
+Keep a copy of `tools\start-verified.ps1` (after the key was created, it holds
+the public key) on your PC and run it from an elevated Windows PowerShell 5.1.
+Windows blocks local scripts by default, so allow them for that window first:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+$env:TOOLBOX_PRESET='dev'; .\start-verified.ps1
+.\start-verified.ps1 -BaseUrl https://tools.example.com
+```
+
+It verifies the active release, stores its `toolbox.ps1` under
+`%ProgramFiles%\Toolbox\Releases\<version>\` and runs that file, which then
+checks the catalog and payloads itself. A release older than the newest one
+stored there is refused; after an intended rollback add `-AllowOlder`.
+
+### First setup
+
+1. `.\tools\new-release-key.ps1` creates the key once. The private half is
+   DPAPI-protected in `%LOCALAPPDATA%\Toolbox-release\release.key`: only your
+   Windows account on this PC can read it. Commit `keys\release.pub.xml`,
+   `keys\release.pub.pem` and the changed `tools\start-verified.ps1`.
+2. On GitHub, *Settings -> Environments -> New environment* `production`: add
+   yourself as required reviewer and limit deployment to the branch `main` and
+   tags `v*`. Protect the `v*` tags with a ruleset as well.
+3. Environment secrets: `RELEASE_KEY` (`.\tools\new-release-key.ps1
+   -SetGitHubSecret`), `DEPLOY_SSH_KEY` (private half of the restricted key) and
+   `DEPLOY_KNOWN_HOSTS` (the server's line from `ssh-keyscan`, compare its
+   fingerprint on the server itself).
+4. Environment variables: `DEPLOY_HOST` (name or IPv4, port 22) and
+   `DEPLOY_USER`. Repository variable: `BASE_URL` (https).
+
+### Losing or replacing the key
+
+The private key cannot be recovered from GitHub. If it is lost or may have
+leaked, move `release.key` and the two files in `keys\` away, run
+`new-release-key.ps1` again (with `-SetGitHubSecret`), commit, install the new
+`release-key.pem` on the server, replace your copy of `start-verified.ps1` and
+publish a new version. Stored releases signed by the old key can no longer be
+activated. One-liner users are not affected.
+
+## Monitoring
+
+The **monitor** workflow runs every six hours and on demand:
+
+```powershell
+.\tools\verify-release.ps1 -Url https://tools.example.com
+```
+
+It checks the signature and every file of the active release, and that the root
+files are the same ones. GitHub mails you when it fails. It also fails until the
+first signed release is published. GitHub pauses scheduled workflows in a
+repository without activity for 60 days.
 
 ## Headless mode
 
@@ -156,7 +315,7 @@ variables instead:
 | `TOOLBOX_HISTORY` | `1` lists the recorded operations |
 | `TOOLBOX_RESTORE` | restore an operation by id, or `last` |
 | `TOOLBOX_RESTORE_APPS` | `1` lets a restore also uninstall / reinstall apps |
-| `TOOLBOX_BASE` | override the catalog location -- a URL, or a folder |
+| `TOOLBOX_BASE` | another copy of the same release -- a URL, or a folder |
 
 ```powershell
 # what is in here? (names only, instant - skips the install scan)
@@ -211,7 +370,8 @@ Four details worth knowing:
 ### Testing on a clean VM
 
 The server does not have to be up. `TOOLBOX_BASE` takes a folder as well as a
-URL, so copying `dist\` into the VM is enough:
+URL, so copying `dist\` into the VM is enough. The copy must be the same build as
+the script, otherwise the hash check stops it:
 
 ```powershell
 $env:TOOLBOX_BASE='C:\toolbox-dist'
@@ -432,7 +592,7 @@ the load order:
 |---|---|
 | `00-Preflight.ps1` | run mode, elevation, STA and 5.1 relaunch, folder permissions, global paths |
 | `10-Log.ps1` | the synchronized state shared with the worker |
-| `20-Util.ps1` | http fetch, process runner, JSON helpers |
+| `20-Util.ps1` | http fetch and content hash check, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
 | `35-Installed.ps1` | local application inventory |
 | `40-Providers.ps1` | winget / choco / scoop / direct download |
@@ -450,6 +610,21 @@ Installing happens in a second STA runspace, so the window never goes white. The
 worker never touches a WPF object -- it pushes log lines into a concurrent queue
 and a 150 ms `DispatcherTimer` on the UI thread drains it.
 
+The files around it:
+
+| file | what it does |
+|---|---|
+| `build.ps1` | builds `dist/`; `-Release -Version x.y.z` makes an unsigned release |
+| `deploy.ps1` | build, sign, publish, list, rollback, activate from this PC |
+| `server/toolbox-release` | accepts and activates releases on the server |
+| `tools/release-lib.ps1` | release format, hashes, signatures (5.1 and pwsh) |
+| `tools/new-release-key.ps1` | creates the signing key once |
+| `tools/sign-release.ps1` | writes `SHA256SUMS.sig` |
+| `tools/verify-release.ps1` | checks a release folder or the live site |
+| `tools/start-verified.ps1` | runs Toolbox only after verification |
+| `tools/release-tests.ps1`, `tools/server-release-tests.sh` | their tests |
+| `tools/check-workflows.py` | YAML and expression checks for the workflows |
+
 Adding a package manager means writing `Install-ViaX` / `Uninstall-ViaX` in
 `40-Providers.ps1`, adding the type to the switch in `50-Actions.ps1`, and
 listing the new function names in `$WorkerFunctions` in `60-Worker.ps1` -- that
@@ -462,16 +637,25 @@ array is what gets injected into the worker runspace.
 powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 ```
 
-The suite checks the UI, catalog, worker and built headless entry point. Its
-groups (`core`, `listing`, `headless`, `regression`, `history`, `history-front`)
+The suite checks the UI, catalog, worker, built headless entry point and the
+release tools. Its groups (`core`, `listing`, `headless`, `regression`,
+`history`, `history-front`, `release`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
 registry round trips. The history tests use temporary data folders. The
 regression tests also cover failed commands,
-cancellation, backups, scheduled copies and deployment planning. Services,
-package changes, system cleanup and power plans are simulated. No SSH
-connection is needed.
+cancellation, backups and scheduled copies. Services, package changes, system
+cleanup and power plans are simulated. The release tests use throwaway keys, a
+web server on localhost and `openssl` from Git for Windows. No SSH connection is
+needed.
+
+The server script has tests of its own (Git Bash or Linux, needs Python to build
+hostile archives). CI runs both suites and `shellcheck` on every push:
+
+```bash
+bash tools/server-release-tests.sh
+```
 
 To see the whole catalog without touching the server at all:
 
@@ -508,4 +692,6 @@ irm http://localhost:8080 | iex
 | `Invalid JSON primitive: i` | same BOM, on `manifest.json` |
 | `curl : A parameter cannot be found that matches 'sSI'` | in PowerShell `curl` is an alias for `Invoke-WebRequest`; use `curl.exe` |
 | 404 from a working Caddy | `dist/` is empty on the server -- run `.\deploy.ps1` |
+| `... does not match this Toolbox build` | the file on the server differs from the release; run `verify-release.ps1 -Url` |
+| `release x.y.z already exists with different content` | a version is published once; raise it |
 | no `Content-Type` on `/` | the Caddyfile `header` lines must sit inside the `route` block, after `try_files` |

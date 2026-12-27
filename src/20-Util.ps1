@@ -22,20 +22,63 @@ function Remove-Bom {
     $Text
 }
 
+function Get-TextHash {
+    <#  What a build records for its content files and what a download is
+        checked against: SHA-256 of the text as UTF-8, without a byte-order
+        mark and with CRLF turned into LF. The same file gives the same hash
+        from a web server, from a folder and from either kind of checkout. #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
+    $plain = $Text.TrimStart([char]0xFEFF).Replace("`r`n", "`n")
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($plain)) | ForEach-Object { $_.ToString('x2') }) }
+    finally { $sha.Dispose() }
+}
+
+function Assert-ContentHash {
+    param([string] $Path, [string] $Text)
+    if ($Path -ceq 'toolbox.ps1' -and $Toolbox.SelfHash) {
+        # A script cannot contain its own hash, so it was taken with the
+        # placeholder in that spot. Split, or build.ps1 would fill it in here.
+        $expected = $Toolbox.SelfHash
+        $Text = $Text.Replace($expected, ('{{' + 'SELF_HASH}}'))
+    } else {
+        $expected = $Toolbox.Files[$Path]
+    }
+    if (-not $expected) { throw "$Path is not part of this Toolbox build. Nothing was run." }
+    if ((Get-TextHash $Text) -cne $expected) {
+        throw "$Path does not match this Toolbox build (hash mismatch). Nothing was run. Start Toolbox again; if it repeats, the server is damaged or was tampered with."
+    }
+}
+
 function Get-RemoteText {
-    <#  Fetches a text resource relative to the Toolbox base URL (or absolute).
-        A BaseUrl that is not http(s) is treated as a directory and read off
-        disk, so the catalog can be served from a folder -- dist\ during
-        development, or a folder mapped into a VM -- with no web server. #>
+    <#  Fetches a text resource relative to the Toolbox content base (or
+        absolute). A base that is not http(s) is treated as a directory and read
+        off disk, so the catalog can be served from a folder -- dist\ during
+        development, or a folder mapped into a VM -- with no web server.
+        In a built script every relative path must match the hash recorded at
+        build time. Modules loaded from src\ have no table and no check. #>
     param([Parameter(Mandatory)][string] $Path)
 
-    if ($Toolbox.BaseUrl -notmatch '^https?://' -and $Path -notmatch '^https?://') {
-        return (Remove-Bom (Get-Content -LiteralPath (Join-Path $Toolbox.BaseUrl ($Path -replace '/', '\')) -Raw))
+    $absolute = $Path -match '^https?://'
+    $base = if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl }
+    $checked = -not $absolute -and $null -ne $Toolbox.Files
+
+    if ($checked -and $Path -cne 'toolbox.ps1' -and -not $Toolbox.Files.ContainsKey($Path)) {
+        throw "$Path is not part of this Toolbox build. Nothing was run."
     }
 
-    $url = if ($Path -match '^https?://') { $Path } else { '{0}/{1}' -f $Toolbox.BaseUrl, $Path.TrimStart('/') }
-    $url = '{0}{1}cb={2}' -f $url, $(if ($url.Contains('?')) { '&' } else { '?' }), [DateTime]::UtcNow.Ticks
-    Remove-Bom (Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 60).Content
+    if (-not $absolute -and $base -notmatch '^https?://') {
+        $text = Remove-Bom (Get-Content -LiteralPath (Join-Path $base ($Path -replace '/', '\')) -Raw -Encoding UTF8)
+    } else {
+        $url = if ($absolute) { $Path } else { '{0}/{1}' -f $base, $Path.TrimStart('/') }
+        $url = '{0}{1}cb={2}' -f $url, $(if ($url.Contains('?')) { '&' } else { '?' }), [DateTime]::UtcNow.Ticks
+        $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 60
+        # Checked files are always UTF-8, whatever charset the server claims.
+        $text = if ($checked) { Remove-Bom ([Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())) }
+                else { Remove-Bom $response.Content }
+    }
+    if ($checked) { Assert-ContentHash -Path $Path -Text ([string]$text) }
+    $text
 }
 
 function Invoke-Cli {

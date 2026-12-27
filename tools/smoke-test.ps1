@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression') {
+        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -459,6 +459,7 @@ Check 'headless: short listing is names only' {
 Write-Host ''
 . (Join-Path $PSScriptRoot 'regression.ps1')
 . (Join-Path $PSScriptRoot 'history-tests.ps1')
+. (Join-Path $PSScriptRoot 'release-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red
