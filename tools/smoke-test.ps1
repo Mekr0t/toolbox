@@ -7,14 +7,25 @@
 
     Checks: every module loads, the XAML parses, every catalog entry renders,
     presets resolve, referenced payloads exist, and the worker prelude builds.
+
+    The groups do not depend on each other, so a full run starts one process per
+    group, each with its own data folder. Run a single one with -Group:
+
+        powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression')][string] $Group = 'all')
+
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $dist  = Join-Path $root 'dist'
 $fails = @()
+$ran   = 0
+$CheckGroup = 'core'   # reassigned before each section below
 
 function Check {
     param([string] $Name, [scriptblock] $Test)
+    if ($CheckGroup -notin $Group, 'setup') { return }
+    $script:ran++
     try {
         $result = & $Test
         if ($null -eq $result -or @($result)[-1] -ne $true) { throw 'returned false' }
@@ -37,12 +48,37 @@ if (-not (Test-Path (Join-Path $dist 'manifest.json'))) {
     exit 1
 }
 
+if ($Group -eq 'all') {
+    $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $jobs = foreach ($name in 'core', 'listing', 'headless', 'regression') {
+        $out  = [IO.Path]::GetTempFileName()
+        $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
+            '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -Group {1}' -f $MyInvocation.MyCommand.Path, $name)
+        [void]$proc.Handle   # without this ExitCode stays empty on PS 5.1
+        @{ Name = $name; Proc = $proc; Out = $out }
+    }
+    $bad = @()
+    foreach ($job in $jobs) {
+        $job.Proc.WaitForExit()
+        Get-Content -LiteralPath $job.Out | ForEach-Object {
+            $colour = if ($_ -match '^  FAIL') { 'Red' } elseif ($_ -match '^  PASS') { 'Green' } else { 'DarkGray' }
+            Write-Host $_ -ForegroundColor $colour
+        }
+        Remove-Item -LiteralPath $job.Out -Force
+        if ($job.Proc.ExitCode -ne 0) { $bad += $job.Name }
+    }
+    if ($bad) { Write-Host "Failed group(s): $($bad -join ', ')" -ForegroundColor Red; exit 1 }
+    Write-Host 'All checks passed.' -ForegroundColor Green
+    exit 0
+}
+
 # Stand in for what 00-Preflight would have set up, then load every other module.
+$testDir = Join-Path $env:TEMP "toolbox-test-$PID"   # groups run side by side
 $Toolbox = @{
     Name = 'Toolbox'; Version = 'test'; BuildDate = 'test'
-    BaseUrl = $dist; DataDir = (Join-Path $env:TEMP 'toolbox-test')
-    BackupDir = (Join-Path $env:TEMP 'toolbox-test\backups')
-    LogFile = (Join-Path $env:TEMP 'toolbox-test\test.log')
+    BaseUrl = $dist; DataDir = $testDir
+    BackupDir = (Join-Path $testDir 'backups')
+    LogFile = (Join-Path $testDir 'test.log')
     Manifest = $null
 }
 New-Item -ItemType Directory -Path $Toolbox.BackupDir -Force | Out-Null
@@ -55,13 +91,15 @@ foreach ($module in Get-ChildItem (Join-Path $root 'src') -Filter *.ps1 | Sort-O
 # BaseUrl is a folder, so the real Get-RemoteText reads it off disk -- no
 # override, and no divergence between what is tested and what ships.
 
-Write-Host 'Toolbox smoke test' -ForegroundColor Cyan
+Write-Host "Toolbox smoke test: $Group" -ForegroundColor Cyan
 
+$CheckGroup = 'setup'   # every group needs the manifest
 Check 'manifest loads' {
     $Toolbox.Manifest = Get-ToolboxManifest
     @($Toolbox.Manifest.apps).Count -gt 0
 }
 
+$CheckGroup = 'core'
 Check 'XAML parses' {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
     $reader = New-Object System.Xml.XmlNodeReader ([xml]$Xaml)
@@ -214,6 +252,7 @@ function Invoke-BuiltScript {
     }
 }
 
+$CheckGroup = 'headless'
 Check 'headless: list mode needs no elevation' {
     $r = Invoke-BuiltScript @{ TOOLBOX_LIST = '1' }
     if ($r.ExitCode -ne 0) { throw "exit $($r.ExitCode): $($r.Output)" }
@@ -251,6 +290,7 @@ Check 'headless: uninstall reverses apps and tweaks' {
     $true
 }
 
+$CheckGroup = 'core'
 Check 'built files carry no BOM' {
     # Get-Content strips a BOM, Invoke-RestMethod does not -- so this only ever
     # breaks against the real server. Guard it here rather than in production.
@@ -387,6 +427,7 @@ Check 'installed detection annotates every app' {
     $true
 }
 
+$CheckGroup = 'listing'
 Check 'headless: short listing is names only' {
     $short = Invoke-BuiltScript @{ TOOLBOX_LIST = 'short' }
     if ($short.ExitCode -ne 0)                          { throw "exit $($short.ExitCode)" }
@@ -404,8 +445,9 @@ Check 'headless: short listing is names only' {
 
 Write-Host ''
 . (Join-Path $PSScriptRoot 'regression.ps1')
+Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
-    Write-Host "$($fails.Count) check(s) failed." -ForegroundColor Red
+    Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red
     exit 1
 }
-Write-Host 'All checks passed.' -ForegroundColor Green
+Write-Host "$Group : all $ran checks passed." -ForegroundColor Green

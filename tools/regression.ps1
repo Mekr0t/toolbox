@@ -9,6 +9,7 @@ function Assert-Fails {
     throw "Expected failure matching $Pattern"
 }
 
+$CheckGroup = 'listing'
 Check 'invalid action stops before planning' {
     $r = Invoke-BuiltScript @{ TOOLBOX_ACTION='uninstal'; TOOLBOX_APPS='git'; TOOLBOX_DRYRUN='1' }
     $r.ExitCode -eq 2 -and $r.Output -match 'Invalid TOOLBOX_ACTION' -and $r.Output -notmatch 'would install'
@@ -19,6 +20,7 @@ Check 'case variants share one task' {
     $r.ExitCode -eq 0 -and [regex]::Matches($r.Output,'would install: Git').Count -eq 1
 }
 
+$CheckGroup = 'regression'
 Check 'missing WinGet package tries fallback, absent uninstall is OK' {
     function Initialize-Winget { $true }
     function Get-WingetPath { 'mock' }
