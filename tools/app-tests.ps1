@@ -303,7 +303,8 @@ Check 'apps: relative list paths survive the elevated relaunch' {
         $env:TOOLBOX_IMPORT = '.\my list.json'; $env:TOOLBOX_EXPORT = 'C:\abs\out.json'
         $carried = Get-EnvCarryOver
     } finally { Pop-Location; $env:TOOLBOX_IMPORT = $saved.i; $env:TOOLBOX_EXPORT = $saved.e }
-    $full = Join-Path $Toolbox.DataDir 'my list.json'
+    # GetFullPath: TEMP may be a short 8.3 path (GitHub), which PowerShell expands.
+    $full = Join-Path ([IO.Path]::GetFullPath($Toolbox.DataDir)) 'my list.json'
     $carried.Contains("`$env:TOOLBOX_IMPORT='$full'") -and $carried.Contains("`$env:TOOLBOX_EXPORT='C:\abs\out.json'")
 }
 
