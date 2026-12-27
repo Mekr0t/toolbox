@@ -22,7 +22,8 @@ function Get-BytesHash {
 function Get-ReleaseFileList {
     # Every file except SHA256SUMS and the signature, '/' separated, ordinal order.
     param([string] $Path)
-    $root = (Get-Item -LiteralPath $Path -Force).FullName.TrimEnd('\', '/')
+    # GetFullPath: a short 8.3 path has another length than the names below it.
+    $root = [IO.Path]::GetFullPath((Get-Item -LiteralPath $Path -Force).FullName).TrimEnd('\', '/')
     $names = New-Object 'System.Collections.Generic.List[string]'
     foreach ($item in Get-ChildItem -LiteralPath $root -Recurse -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($item.FullName) is a link" }

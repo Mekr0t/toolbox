@@ -140,8 +140,9 @@ Write-Utf8NoBom -Path (Join-Path $dist 'manifest.json') -Text $manifestJson
 Copy-Item (Join-Path $root 'payloads') (Join-Path $dist 'payloads') -Recurse -Force
 
 $hashed = @(@{ Name = 'manifest.json'; Path = (Join-Path $dist 'manifest.json') })
-foreach ($file in Get-ChildItem (Join-Path $dist 'payloads') -Recurse -File | Sort-Object Name) {
-    $name = 'payloads/' + $file.FullName.Substring((Join-Path $dist 'payloads').Length + 1).Replace('\', '/')
+if (Get-ChildItem (Join-Path $dist 'payloads') -Directory) { throw 'payloads\ must not contain folders' }
+foreach ($file in Get-ChildItem (Join-Path $dist 'payloads') -File | Sort-Object Name) {
+    $name = 'payloads/' + $file.Name
     if ($name -cnotmatch $ReleaseFilePattern) { throw "unsupported payload name: $name" }
     $hashed += @{ Name = $name; Path = $file.FullName }
 }

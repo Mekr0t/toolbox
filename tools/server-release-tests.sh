@@ -137,7 +137,7 @@ printf 'evil\n' >"$R/payloads/b.ps1"
 check 'extra file is refused' refused 'do not match SHA256SUMS' publish_dir 1.1.0 "$R"
 make_release "$R" 1.1.0 dev
 mkdir "$R/empty"
-tar --format=ustar -cf "$T/up.tar" -C "$R" $(cd "$R" && ls -A)
+(cd "$R" && tar --format=ustar -cf "$T/up.tar" -- *)
 check 'an extra empty directory is refused' refused 'empty directory' publish 1.1.0 "$T/up.tar"
 make_release "$R" 1.1.0 dev
 rm "$R/payloads/a.ps1"
