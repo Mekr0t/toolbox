@@ -168,10 +168,109 @@ function Update-Filter {
     }
 }
 
+# --- history tab -------------------------------------------------------------
+
+function New-Text {
+    param([string] $Text, [double] $Size = 12, [string] $Colour = '#E6E9EF')
+    $block = New-Object Windows.Controls.TextBlock
+    $block.Text = $Text
+    $block.FontSize = $Size
+    $block.TextWrapping = 'Wrap'
+    $block.Foreground = New-Object Windows.Media.SolidColorBrush(
+        [Windows.Media.ColorConverter]::ConvertFromString($Colour))
+    $block
+}
+
+function New-HistoryRow {
+    param([hashtable] $Operation)
+    $row = New-Object Windows.Controls.ListBoxItem
+    $row.Tag = $Operation.id
+    $stack = New-Object Windows.Controls.StackPanel
+    $row.Content = $stack
+
+    if ($Operation.unreadable) {
+        [void]$stack.Children.Add((New-Text "$($Operation.id) - unreadable" 13))
+        [void]$stack.Children.Add((New-Text "The file is kept. $($Operation.reason)" 11 '#8B93A5'))
+        $row.IsEnabled = $false
+        return $row
+    }
+
+    $head = New-Object Windows.Controls.DockPanel
+    $state = Get-RestoreState $Operation
+    if ($state) {
+        $marker = New-Text $state 11 $(if ($state -eq 'restored') { '#5BD68A' } else { '#E8B04B' })
+        $marker.Margin = '10,2,0,0'
+        [Windows.Controls.DockPanel]::SetDock($marker, 'Right')
+        [void]$head.Children.Add($marker)
+    }
+    $title = New-Text $Operation.title 13
+    $title.FontWeight = 'SemiBold'
+    [void]$head.Children.Add($title)
+    [void]$stack.Children.Add($head)
+
+    $info = '{0}   |   {1}   |   {2}' -f (Get-OperationTime $Operation), (Get-OperationCounts $Operation), $Operation.status
+    [void]$stack.Children.Add((New-Text $info 11 '#8B93A5'))
+
+    $list = New-Object Windows.Controls.StackPanel
+    $list.Margin = '22,4,0,0'
+    $colours = @{ ok = '#5BD68A'; failed = '#F0736A'; running = '#E8B04B' }
+    $verbs = @{ install = 'Install'; uninstall = 'Uninstall'; tweak = 'Apply'; untweak = 'Undo'; script = 'Run'; revert = 'Restore' }
+    foreach ($action in @($Operation.actions)) {
+        $line = New-Object Windows.Controls.DockPanel
+        $status = [string]$action.status
+        if ($action.restored) { $status += ', restored' }
+        $colour = $colours[[string]$action.status]
+        if (-not $colour) { $colour = '#8B93A5' }
+        $tag = New-Text $status 11 $colour
+        $tag.Margin = '10,1,0,0'
+        [Windows.Controls.DockPanel]::SetDock($tag, 'Right')
+        [void]$line.Children.Add($tag)
+        $text = New-Text ('{0}: {1}' -f $verbs[[string]$action.kind], (Get-ItemProp $action.item 'name' '?'))
+        $text.FontWeight = 'Normal'
+        [void]$line.Children.Add($text)
+        if ($action.error) { $line.ToolTip = [string]$action.error }
+        [void]$list.Children.Add($line)
+    }
+    $expander = New-Object Windows.Controls.Expander
+    $expander.Header = 'Actions'
+    $expander.IsExpanded = $false
+    $expander.FontWeight = 'Normal'
+    $expander.FontSize = 11
+    $expander.Margin = '0,6,0,0'
+    $expander.Content = $list
+    [void]$stack.Children.Add($expander)
+    $row
+}
+
+function Update-HistoryList {
+    $selected = if ($Ui.HistoryList.SelectedItem) { $Ui.HistoryList.SelectedItem.Tag }
+    $Ui.HistoryList.Items.Clear()
+    foreach ($operation in @(Get-OperationList)) {
+        $row = New-HistoryRow $operation
+        [void]$Ui.HistoryList.Items.Add($row)
+        if ($row.IsEnabled -and $row.Tag -eq $selected) { $row.IsSelected = $true }
+    }
+    $Ui.HistoryEmpty.Visibility = if ($Ui.HistoryList.Items.Count) { 'Collapsed' } else { 'Visible' }
+}
+
+function Start-HistoryRestore {
+    $row = $Ui.HistoryList.SelectedItem
+    if (-not $row -or -not $row.IsEnabled) { Add-LogLine 'warn' 'Select an operation first.'; return }
+    try { $operation = Read-Operation $row.Tag }
+    catch { Add-LogLine 'err' "Cannot read $($row.Tag): $($_.Exception.Message)"; return }
+
+    $summary = Get-RestoreSummary $operation
+    $answer = [Windows.MessageBox]::Show($Ui.Window, $summary.Text, 'Restore', $summary.Buttons,
+        $(if ($summary.Count) { 'Question' } else { 'Information' }), $summary.Default)
+    if (-not $summary.Count -or "$answer" -in 'Cancel', 'None') { return }
+    if (Start-ToolboxPlan -Restore @{ Id = $operation.id; Apps = ("$answer" -eq 'Yes') }) { Set-Busy $true }
+}
+
 function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
-    foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnTweakApply', 'BtnTweakUndo', 'BtnRunScripts', 'BtnApplyPreset') {
+    foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnTweakApply', 'BtnTweakUndo', 'BtnRunScripts', 'BtnApplyPreset',
+                      'BtnRestore', 'BtnHistoryRefresh') {
         $Ui[$name].IsEnabled = -not $Busy
     }
     $Ui.BtnCancel.IsEnabled = $Busy
@@ -200,6 +299,7 @@ function Show-Toolbox {
         'BtnInstall', 'BtnUninstall', 'BtnAppsNone', 'AppsCount',
         'BtnTweakApply', 'BtnTweakUndo', 'BtnTweaksNone', 'TweaksCount',
         'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount',
+        'HistoryList', 'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh',
         'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnClose', 'HideInstalled')) {
         $Ui[$name] = $window.FindName($name)
     }
@@ -232,6 +332,8 @@ function Show-Toolbox {
     $Ui.BtnTweaksNone.Add_Click({   Clear-Checked 'tweaks';  Update-Counts })
     $Ui.BtnScriptsNone.Add_Click({  Clear-Checked 'scripts'; Update-Counts })
     $Ui.BtnCancel.Add_Click({       Stop-ToolboxPlan })
+    $Ui.BtnRestore.Add_Click({        Start-HistoryRestore })
+    $Ui.BtnHistoryRefresh.Add_Click({ Update-HistoryList })
     $Ui.BtnClose.Add_Click({        $Ui.Window.Close() })
     $Ui.BtnClearLog.Add_Click({
         $Ui.LogBox.Document.Blocks.Clear()
@@ -278,6 +380,7 @@ function Show-Toolbox {
                 $Ui.StatusText.Text = $Sync.Status
                 if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
                 $Ui.NeedsScan = $true      # installing is what makes markers stale
+                Update-HistoryList
             }
         }
     })
@@ -285,6 +388,7 @@ function Show-Toolbox {
 
     Set-Busy $false
     Update-Counts
+    Update-HistoryList
     $Ui.NeedsScan = $true
     Add-LogLine 'step' "Toolbox v$($Toolbox.Version) ready. Catalog: $($Toolbox.BaseUrl)"
     Add-LogLine 'dim'  "Log file: $($Toolbox.LogFile)"

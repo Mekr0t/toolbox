@@ -35,6 +35,7 @@ function Resolve-HeadlessPlan {
     # -> @{ Plan = <action list>; Unknown = <ids that matched nothing> }
     $wanted  = @{ apps = @(); tweaks = @(); scripts = @() }
     $unknown = @()
+    $titles  = @()
 
     foreach ($name in (Split-IdList $Toolbox.Preset)) {
         $preset = @($Toolbox.Manifest.presets) | Where-Object {
@@ -43,6 +44,7 @@ function Resolve-HeadlessPlan {
 
         if (-not $preset) { $unknown += "preset:$name"; continue }
         Write-Console 'step' ('preset: {0}' -f (Get-ItemProp $preset 'name' $name))
+        $titles += Get-ItemProp $preset 'name' $name
         foreach ($kind in 'apps', 'tweaks', 'scripts') {
             $wanted[$kind] += @(Get-ItemProp $preset $kind @())
         }
@@ -80,7 +82,9 @@ function Resolve-HeadlessPlan {
         }
     }
 
-    @{ Plan = $plan; Unknown = $unknown }
+    $title = ($titles | Select-Object -Unique) -join ', '
+    if ($title -and $reverse) { $title = "Uninstall $title" }
+    @{ Plan = $plan; Unknown = $unknown; Title = $title }
 }
 
 function Write-WrappedList {
@@ -163,6 +167,73 @@ function Show-ToolboxCatalog {
     0
 }
 
+function Wait-ToolboxPlan {
+    # Same drain the DispatcherTimer does, minus the window. The queue is
+    # checked as well as Busy, so the last lines are not lost on the way out.
+    $line = ''
+    while ($Sync.Busy -or $Sync.LogQueue.Count -gt 0) {
+        while ($Sync.LogQueue.TryDequeue([ref]$line)) {
+            $split = $line.IndexOf('|')
+            Write-Console $line.Substring(0, $split) $line.Substring($split + 1)
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
+}
+
+function Show-ToolboxHistory {
+    $operations = @(Get-OperationList)
+    if (-not $operations) { Write-Console 'dim' 'No operations recorded yet.'; return 0 }
+    foreach ($op in $operations) {
+        if ($op.unreadable) {
+            Write-Console 'warn' ('{0}  unreadable: {1}' -f $op.id, $op.reason)
+            continue
+        }
+        $state = Get-RestoreState $op
+        Write-Console 'info' ('{0}  {1}  {2,-11}  {3}  ({4}){5}' -f $op.id, (Get-OperationTime $op), $op.status,
+            $op.title, (Get-OperationCounts $op), $(if ($state) { "  [$state]" }))
+    }
+    Write-Console 'dim' "`nRestore one:  `$env:TOOLBOX_RESTORE='<id>' (or 'last'); irm $($Toolbox.BaseUrl) | iex"
+    0
+}
+
+function Resolve-RestoreId {
+    # -> an existing operation id, or $null
+    param([string] $Wanted)
+    if ($Wanted -eq 'last') {
+        $op = Get-OperationList | Where-Object {
+            -not $_.unreadable -and $_.kind -eq 'run' -and
+            @($_.actions | Where-Object { Test-ActionRestorable $_ }).Count
+        } | Select-Object -First 1
+        if ($op) { return $op.id }
+        return $null
+    }
+    if ((Test-OperationId $Wanted) -and [IO.File]::Exists((Get-OperationPath $Wanted))) { return $Wanted.ToLower() }
+    $null
+}
+
+function Invoke-ToolboxRestore {
+    $id = Resolve-RestoreId $Toolbox.Restore
+    if (-not $id) {
+        Write-Console 'err' "No operation to restore matches '$($Toolbox.Restore)'."
+        Write-Console 'dim' "Set `$env:TOOLBOX_HISTORY='1' to list them."
+        return 2
+    }
+    try { $op = Read-Operation $id }
+    catch { Write-Console 'err' "$id cannot be read: $($_.Exception.Message)"; return 1 }
+
+    Write-Console 'step' ('Toolbox v{0} restore - {1}  {2}{3}' -f $Toolbox.Version, $id, $op.title,
+        $(if ($Toolbox.DryRun) { '   [DRY RUN - nothing will change]' }))
+    if (-not (Start-ToolboxPlan -Restore @{ Id = $id; Apps = [bool]$Toolbox.RestoreApps })) { return 1 }
+    Wait-ToolboxPlan
+
+    if ([int]$Sync.Failed -gt 0) {
+        Write-Console 'warn' ("`nRestore finished with {0} failure(s) - full log: {1}" -f $Sync.Failed, $Toolbox.LogFile)
+        return 1
+    }
+    0
+}
+
 function Invoke-ToolboxHeadless {
     $Toolbox.Manifest = Get-ToolboxManifest
     $resolved = Resolve-HeadlessPlan
@@ -184,19 +255,9 @@ function Invoke-ToolboxHeadless {
     }
     Write-Host ''
 
-    if (-not (Start-ToolboxPlan -Plan $plan)) { return 1 }
-
-    # Same drain the DispatcherTimer does, minus the window. The queue is
-    # checked as well as Busy, so the last lines are not lost on the way out.
-    $line = ''
-    while ($Sync.Busy -or $Sync.LogQueue.Count -gt 0) {
-        while ($Sync.LogQueue.TryDequeue([ref]$line)) {
-            $split = $line.IndexOf('|')
-            Write-Console $line.Substring(0, $split) $line.Substring($split + 1)
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
+    if (-not (Start-ToolboxPlan -Plan $plan -Title $resolved.Title)) { return 1 }
+    Wait-ToolboxPlan
+    if ($Sync.Error) { return 1 }
 
     $failed = [int]$Sync.Failed
     Write-Host ''

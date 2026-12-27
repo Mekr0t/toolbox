@@ -162,9 +162,10 @@ Check 'power plan is reused and prior GUID restored' {
             default { throw 'unexpected command' }
         }
     }
-    Invoke-Payload 'payloads/power-ultimate-apply.ps1' | Out-Null
-    Invoke-Payload 'payloads/power-ultimate-apply.ps1' | Out-Null
-    Invoke-Payload 'payloads/power-ultimate-undo.ps1' | Out-Null
+    $tweak = @($Toolbox.Manifest.tweaks | Where-Object { $_.id -eq 'ultimate-power-plan' })[0]
+    Set-CatalogTweak $tweak | Out-Null
+    Set-CatalogTweak $tweak | Out-Null
+    Undo-CatalogTweak $tweak | Out-Null
     Remove-Item -LiteralPath $Toolbox.BackupDir
     $mockPower.copies -eq 1 -and $mockPower.active -eq $old -and $mockPower.list -eq $old
 }

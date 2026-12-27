@@ -7,6 +7,8 @@ try {
     switch ($Toolbox.Mode) {
         'list'     { $exitCode = Show-ToolboxCatalog }
         'headless' { $exitCode = Invoke-ToolboxHeadless }
+        'history'  { $exitCode = Show-ToolboxHistory }
+        'restore'  { $exitCode = Invoke-ToolboxRestore }
         default    { Show-Toolbox }
     }
 } catch {

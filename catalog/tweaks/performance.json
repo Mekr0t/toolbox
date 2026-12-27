@@ -32,6 +32,7 @@
     "name": "Enable Ultimate Performance power plan",
     "category": "Performance",
     "description": "Adds and activates the hidden ultimate performance plan (desktops)",
+    "capture": ["powerplan"],
     "apply": "payloads/power-ultimate-apply.ps1",
     "undo":  "payloads/power-ultimate-undo.ps1"
   },
@@ -40,6 +41,7 @@
     "name": "Disable hibernation",
     "category": "Performance",
     "description": "Frees hiberfil.sys (several GB). Also disables fast startup.",
+    "capture": ["hibernation"],
     "apply": "payloads/hibernation-off.ps1",
     "undo":  "payloads/hibernation-on.ps1"
   }

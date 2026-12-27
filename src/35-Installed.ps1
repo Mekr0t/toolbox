@@ -77,6 +77,21 @@ function Test-AppInstalled {
     @{ Installed = $false; Version = '' }
 }
 
+function Get-DetectedState {
+    <#  Installed or not, one value per app. $null when it cannot be told. #>
+    param([object[]] $Apps)
+    $index = Get-InstalledIndex
+    $appx = $null
+    $noAppx = $false
+    if ($Apps | Where-Object { Get-ItemProp (Get-ItemProp $_ 'detect' $null) 'appx' $null }) {
+        try { $appx = @(Get-AppxPackage -ErrorAction Stop) } catch { $noAppx = $true }
+    }
+    , @(foreach ($app in $Apps) {
+        if ($noAppx -and (Get-ItemProp (Get-ItemProp $app 'detect' $null) 'appx' $null)) { $null }
+        else { [bool](Test-AppInstalled -App $app -Index $index -AppxIndex $appx).Installed }
+    })
+}
+
 function Update-InstalledState {
     <#  Annotates every app in the manifest with 'installed' and
         'installedVersion'. Returns a small summary for the caller to log. #>

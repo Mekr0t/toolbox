@@ -21,6 +21,23 @@ Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
 
+## Upgrading to 1.2.0
+
+Update the version in your private `toolbox.config.json`, rebuild and deploy.
+
+* Every run is now recorded and can be restored, see **History and restore**.
+  Runs made by 1.0 and 1.1 are not in the history; **Undo selected** still works
+  for them from their backup files.
+* The first elevated run locks down `%ProgramData%\Toolbox`: owner
+  Administrators, full control for SYSTEM and Administrators, read only for
+  everybody else. History files that are already there at that point could have
+  been planted by any user, so they are renamed to `*.untrusted-*` and not listed.
+  Backups from 1.0 and 1.1 cannot be told apart from planted ones and stay usable.
+* Started from PowerShell 7, Toolbox now continues in Windows PowerShell 5.1.
+* The Ultimate Performance and hibernation tweaks now record the previous state,
+  so Undo returns to it instead of assuming one. A power plan recorded by 1.1 is
+  still the one Undo returns to.
+
 ## Upgrading to 1.1.0
 
 Update the version in your private `toolbox.config.json` before rebuilding.
@@ -80,7 +97,7 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
@@ -136,6 +153,9 @@ variables instead:
 | `TOOLBOX_ACTION` | `install` (default) or `uninstall` -- reverses apps and tweaks |
 | `TOOLBOX_DRYRUN` | `1` logs what would happen and changes nothing |
 | `TOOLBOX_LIST` | `1` prints every id and install state; `short` prints just the names |
+| `TOOLBOX_HISTORY` | `1` lists the recorded operations |
+| `TOOLBOX_RESTORE` | restore an operation by id, or `last` |
+| `TOOLBOX_RESTORE_APPS` | `1` lets a restore also uninstall / reinstall apps |
 | `TOOLBOX_BASE` | override the catalog location -- a URL, or a folder |
 
 ```powershell
@@ -162,12 +182,18 @@ already being there.
 
 Exit codes: `0` everything worked, `1` at least one task failed, `2` an id
 matched nothing or the action was invalid. Invalid actions abort the entire run.
-IDs are deduplicated case-insensitively.
+IDs are deduplicated case-insensitively. A run also exits `1` when another
+Toolbox operation is already running on the machine.
 
-Three details worth knowing:
+For history and restore: `0` listed, restored, or nothing left to restore; `1`
+something could not be restored or the record is unreadable; `2` unknown id, no
+operation for `last`, or `TOOLBOX_RESTORE` combined with a preset, ids or
+`TOOLBOX_ACTION` (nothing runs).
 
-- **Listing and dry runs never ask for elevation**, since neither changes
-  anything. Everything else relaunches elevated first.
+Four details worth knowing:
+
+- **Listing, history and dry runs never ask for elevation**, since none of them
+  changes anything. Everything else relaunches elevated first.
 - **The elevated relaunch re-emits your variables.** `Start-Process -Verb RunAs`
   goes through ShellExecute and the elevated child gets a fresh environment
   block, so nothing set in your shell would otherwise survive. Preflight rebuilds
@@ -175,6 +201,12 @@ Three details worth knowing:
 - **A relaunched headless run waits for a keypress** before closing -- otherwise
   the new console window would vanish and take the log with it. Already-elevated
   runs (an unattended `SetupComplete.cmd`, say) exit silently with a code.
+- **PowerShell 7 hands over to Windows PowerShell 5.1** for everything except the
+  catalog listing and dry-run installs. An already elevated console run, the
+  history and a dry-run restore continue in the same console and return the same
+  exit code, without a keypress. The window opens in a 5.1 process of its own.
+  Antivirus software can refuse that hand-over for the one-liner ("Access is
+  denied", exit code `1`, nothing changed); start it from `powershell.exe` then.
 
 ### Testing on a clean VM
 
@@ -195,6 +227,38 @@ $env:TOOLBOX_PRESET='dev'; irm https://tools.you.dev | iex
 
 Take a VM snapshot first and roll back between runs -- that is the Home-edition
 equivalent of Windows Sandbox, which needs Pro.
+
+## History and restore
+
+Every run is recorded as one operation in
+`C:\ProgramData\Toolbox\history\<id>.json`. The state of each thing is written
+there before it is changed, so a run that was cut off can be restored too. Dry
+runs record nothing, and only one operation runs at a time.
+
+The **History** tab lists them, newest first. **Restore selected** puts back the
+registry values, services (including delayed start), scheduled tasks, power plan
+and hibernation from before that run. Headless:
+
+```powershell
+$env:TOOLBOX_HISTORY='1'; irm https://tools.you.dev | iex
+$env:TOOLBOX_RESTORE='last'; irm https://tools.you.dev | iex
+$env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https://tools.you.dev | iex
+```
+
+`last` is the newest run that is not fully restored. Clear `TOOLBOX_HISTORY` and
+`TOOLBOX_RESTORE` when you are done if you keep the same PowerShell window.
+
+* A setting that something changed *after* that run is left alone, reported as
+  a failure, and can be retried.
+* A restore is an operation of its own, so it can be restored as well.
+* Apps stay unless you ask. With them, only apps that were not detected before
+  the run and were detected after it are uninstalled, and apps the run removed
+  are reinstalled. Removed Store apps have to come from the Microsoft Store.
+  If only apps are left, a restore without them says so and changes nothing. In
+  the window, Enter picks "settings only".
+* Scripts cannot be restored.
+* Per-user (`HKCU`) settings can only be restored by the account that made them.
+* Files that cannot be read are listed as such and never deleted.
 
 ## Adding things
 
@@ -316,8 +380,12 @@ Also available on a tweak: `services`
 (`[{ "name": "DiagTrack", "startup": "Disabled" }]`), `tasks` (scheduled task
 paths to disable), and `apply` / `undo` payload paths for anything else.
 
+For state that only a payload can change, add `"capture": ["powerplan"]` or
+`"capture": ["hibernation"]`. Toolbox records that state itself and restores it;
+the `undo` payload then only covers machines that have no backup.
+
 **Undo works without you writing it.** Before a tweak touches anything, the
-previous value of every key and service is written to
+previous value of every key, service, task and captured state is written to
 `C:\ProgramData\Toolbox\backups\<id>.json`. "Undo selected" restores from that
 file and deletes values that did not exist before. Only the first apply is
 recorded, so re-applying never overwrites the pristine original.
@@ -362,7 +430,7 @@ the load order:
 
 | file | what it does |
 |---|---|
-| `00-Preflight.ps1` | run mode, elevation + STA relaunch, global paths |
+| `00-Preflight.ps1` | run mode, elevation, STA and 5.1 relaunch, folder permissions, global paths |
 | `10-Log.ps1` | the synchronized state shared with the worker |
 | `20-Util.ps1` | http fetch, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
@@ -370,7 +438,8 @@ the load order:
 | `40-Providers.ps1` | winget / choco / scoop / direct download |
 | `45-Snapshot.ps1` | local scheduled release and file hashes |
 | `50-Actions.ps1` | app install + uninstall |
-| `55-Tweaks.ps1` | registry, services, tasks, backup and restore |
+| `55-Tweaks.ps1` | registry, services, tasks, power state, apply and undo |
+| `57-History.ps1` | operation journal and restore |
 | `60-Worker.ps1` | the background runspace |
 | `70-Xaml.ps1` | window layout |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
@@ -393,9 +462,12 @@ array is what gets injected into the worker runspace.
 powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 ```
 
-The suite checks the UI, catalog, worker and built headless entry point.
+The suite checks the UI, catalog, worker and built headless entry point. Its
+groups (`core`, `listing`, `headless`, `regression`, `history`, `history-front`)
+run in parallel; run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
-registry round trips. The regression tests also cover failed commands,
+registry round trips. The history tests use temporary data folders. The
+regression tests also cover failed commands,
 cancellation, backups, scheduled copies and deployment planning. Services,
 package changes, system cleanup and power plans are simulated. No SSH
 connection is needed.

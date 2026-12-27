@@ -114,6 +114,30 @@ $XamlA = @'
       <Setter Property="IsExpanded" Value="True"/>
     </Style>
 
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="Margin" Value="0,0,6,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="b" CornerRadius="6" Background="{StaticResource Panel}"
+                    BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,9">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                <Setter TargetName="b" Property="Background" Value="{StaticResource Panel2}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="b" Property="Opacity" Value="0.55"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style TargetType="ComboBox">
       <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="FontSize" Value="13"/>
@@ -211,6 +235,24 @@ $XamlB = @'
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel x:Name="ScriptsPanel"/>
             </ScrollViewer>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="History">
+          <DockPanel Margin="14,10,10,10">
+            <Border DockPanel.Dock="Bottom" Padding="0,12,0,0">
+              <StackPanel Orientation="Horizontal">
+                <Button x:Name="BtnRestore"        Content="Restore selected" Style="{StaticResource BtnPrimary}"/>
+                <Button x:Name="BtnHistoryRefresh" Content="Refresh"          Style="{StaticResource Btn}"/>
+              </StackPanel>
+            </Border>
+            <Grid>
+              <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Padding="0"
+                       HorizontalContentAlignment="Stretch" SelectionMode="Single"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"/>
+              <TextBlock x:Name="HistoryEmpty" Text="No operations recorded yet." Visibility="Collapsed"
+                         Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
           </DockPanel>
         </TabItem>
       </TabControl>

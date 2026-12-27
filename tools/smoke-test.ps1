@@ -13,7 +13,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression')][string] $Group = 'all')
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front')][string] $Group = 'all')
 
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -50,7 +50,7 @@ if (-not (Test-Path (Join-Path $dist 'manifest.json'))) {
 
 if ($Group -eq 'all') {
     $exe  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $jobs = foreach ($name in 'core', 'listing', 'headless', 'regression') {
+    $jobs = foreach ($name in 'core', 'listing', 'headless', 'regression', 'history', 'history-front') {
         $out  = [IO.Path]::GetTempFileName()
         $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
             '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -Group {1}' -f $MyInvocation.MyCommand.Path, $name)
@@ -78,6 +78,7 @@ $Toolbox = @{
     Name = 'Toolbox'; Version = 'test'; BuildDate = 'test'
     BaseUrl = $dist; DataDir = $testDir
     BackupDir = (Join-Path $testDir 'backups')
+    HistoryDir = (Join-Path $testDir 'history')
     LogFile = (Join-Path $testDir 'test.log')
     Manifest = $null
 }
@@ -113,7 +114,8 @@ Check 'every named element exists' {
                         'AppsPanel','TweaksPanel','ScriptsPanel','BtnInstall','BtnUninstall','BtnAppsNone',
                         'AppsCount','BtnTweakApply','BtnTweakUndo','BtnTweaksNone','TweaksCount',
                         'BtnRunScripts','BtnScriptsNone','ScriptsCount','LogBox','BtnClearLog',
-                        'StatusText','Bar','BtnCancel','BtnClose')) {
+                        'StatusText','Bar','BtnCancel','BtnClose',
+                        'HistoryList','HistoryEmpty','BtnRestore','BtnHistoryRefresh')) {
         if (-not $script:window.FindName($name)) { $missing += $name }
     }
     if ($missing) { throw "missing: $($missing -join ', ')" }
@@ -445,6 +447,7 @@ Check 'headless: short listing is names only' {
 
 Write-Host ''
 . (Join-Path $PSScriptRoot 'regression.ps1')
+. (Join-Path $PSScriptRoot 'history-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red

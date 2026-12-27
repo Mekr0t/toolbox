@@ -13,6 +13,7 @@ $Sync = [hashtable]::Synchronized(@{
     Total    = 0
     Done     = 0
     Failed   = 0
+    Error    = ''
     Status   = 'Idle'
     LogFile  = $Toolbox.LogFile
 })
