@@ -210,6 +210,7 @@ Check 'window-lists: the Updates page, its badge and what it says when empty' {
     $Toolbox = New-ListSandbox
     $window = New-TestWindow
     $mock = @{}
+    function Start-VersionQuery { }
     function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
     if ($Ui.NavUpdatesBadge.Visibility -ne 'Collapsed') { throw 'badge without updates' }
     Show-Page 'updates'
@@ -244,6 +245,16 @@ Check 'window-lists: the Updates page, its badge and what it says when empty' {
     if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'alpha' -or (Get-Buttons) -ne 'Update all (1)') { throw "cleared: $(Get-Buttons)" }
     Show-Page 'apps'
     if ($Ui.AppsCount.Text -ne 'Selected 1:' -or (Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "back: $(Get-Buttons)" }
+    # The panel follows only for an app that Updates lists as well.
+    foreach ($case in @('beta', 'beta'), @('gamma', '')) {
+        Invoke-Click (Get-ListRow $case[0]).Name
+        if ($Ui.DetailId -ne $case[0]) { throw "the panel of $($case[0]) did not open" }
+        Show-Page 'updates'
+        if ([string]$Ui.DetailId -ne $case[1]) { throw "on Updates the panel shows '$($Ui.DetailId)' for $($case[0])" }
+        Close-Detail
+        Show-Page 'apps'
+    }
+    if ((Get-ListRow 'beta').State.Parent.ToolTip -ne (Get-ListRow 'beta').State.Text) { throw 'the state icon has no tooltip' }
     $Ui.AppsTab.Content -eq $Ui.AppsView -and (Get-ShownIds) -eq 'alpha beta gamma' -and $Ui.AppChips.Visibility -eq 'Visible' -and
         $Ui.ChipAll.IsChecked
 }

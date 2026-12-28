@@ -725,6 +725,8 @@ $XamlStyles = @'
     </Style>
 
     <Style x:Key="Pages" TargetType="TabControl">
+      <!-- Otherwise it takes the focus of a button that a run disables, and frames the page. -->
+      <Setter Property="Focusable" Value="False"/>
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
       <Setter Property="Template">
         <Setter.Value>

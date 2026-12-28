@@ -389,7 +389,7 @@ Check 'window: screen readers reach the content of every page' {
     $window = New-TestWindow
     $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
     $page = 0
-    foreach ($wanted in 'BtnLists', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'SortName') {
+    foreach ($wanted in 'BtnInstall', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'BtnUpdateAll') {
         $Ui.Tabs.SelectedIndex = $page++
         Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
         $ids = @(Find-AutomationIds $peer)

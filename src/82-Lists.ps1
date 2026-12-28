@@ -517,6 +517,10 @@ function Set-RowState {
     $Row.State.Visibility = if ($Ui.AppLayout -eq 'tight') { 'Collapsed' } else { 'Visible' }
     Set-ColourKey $Row.State $info.Colour
     Set-Glyph $Row.StateIcon $info.Icon $info.Colour
+    # In the tightest layout the icon stands alone. Only something painted has a tooltip.
+    $cell = $Row.State.Parent
+    $cell.Background = [Windows.Media.Brushes]::Transparent
+    $cell.ToolTip = $info.State
     [Windows.Automation.AutomationProperties]::SetName($Row.Name, ('{0}, {1}' -f $Row.Title.Text, $info.State))
 }
 
@@ -658,6 +662,8 @@ function Update-Filter {
         }
         if ($kind -ne 'apps') { Set-GroupShape $Rows[$kind] }
     }
+    # Nothing is offered on Updates for an app that is not listed there.
+    if ($Ui.Page -eq 'updates' -and $Ui.DetailId -and -not (Get-DetailApp)['update']) { Close-Detail }
     Update-EmptyTexts
     Update-SelectionLines
 }

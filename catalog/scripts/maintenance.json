@@ -30,6 +30,7 @@
     "id": "flush-dns",
     "name": "Flush DNS + reset network stack",
     "category": "Maintenance",
+    "description": "Puts the network back to its defaults. Your own IP addresses and DNS have to be entered again.",
     "risk": "high", "restart": "yes", "reversible": "partly",
     "sk": { "name": "Obnoviť sieťové nastavenia", "description": "Vráti sieť na predvolené hodnoty. Vlastné IP adresy a DNS treba zadať znova." },
     "run": "payloads/flush-network.ps1"

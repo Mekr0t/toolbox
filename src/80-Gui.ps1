@@ -431,7 +431,11 @@ function New-ToolboxWindow {
     $window = [Windows.Markup.XamlReader]::Load($reader)
     $Ui.Clear()
     $Ui['Window'] = $window
-    foreach ($name in $GuiElements) { $Ui[$name] = $window.FindName($name) }
+    foreach ($name in $GuiElements) {
+        $Ui[$name] = $window.FindName($name)
+        # x:Uid marks texts that are not translated and would become the id instead.
+        if ($Ui[$name] -is [Windows.UIElement]) { [Windows.Automation.AutomationProperties]::SetAutomationId($Ui[$name], $name) }
+    }
     # While only the fixed English texts exist.
     $Ui.Texts = @(Find-WindowTexts $window)
     $Ui.Applying = $true
@@ -508,6 +512,9 @@ function Show-Toolbox {
         if ($Ui.NeedsScan) {
             $Ui.NeedsScan = $false
             $found = Sync-InstalledMarkers
+            # The taskbar asks for the icon while the window is still busy starting,
+            # and again when a tweak has restarted Explorer. Offer it once more.
+            $Ui.Window.Icon = New-WindowIcon (Resolve-Theme $Settings['theme'])
             Add-LogLine 'dim' ("Scanned {0} installed programs: {1} of {2} catalog apps already present ({3} ms)" -f
                 $found.Entries, $found.Installed, $found.Total, $found.Ms)
             $Ui.RestartPending.Visibility = if (Test-RestartPending) { 'Visible' } else { 'Collapsed' }
