@@ -140,6 +140,15 @@ Check 'window: English and Slovak switch live and keep ticks and selection' {
     if ((Get-LogText) -notmatch 'Preset selected\.') { throw 'the log changed' }
     Select-Item $Ui.SetLanguage 'en'
     $again = & $read
+    # The restore box names things in one language only, also what it leaves out.
+    $tweak = @($Toolbox.Manifest.tweaks | Where-Object { $_.id -eq 'show-file-extensions' })[0]
+    $mixed = New-Operation -Kind 'run' -Title 'Apply 1 tweak, Update 1 app' -Plan @((Step-Of 'tweak' $tweak), (Step-Of 'tweak' $tweak))
+    $mixed.actions[0].status = $mixed.actions[1].status = 'ok'; $mixed.actions[0].backupRecorded = $true
+    Set-TextLanguage 'sk'
+    $box = (Get-RestoreSummary $mixed).Text
+    $slovakName = Get-ItemText $tweak 'name'
+    Set-TextLanguage 'en'
+    if ($box -match 'Apply|Update|Show file extensions|changed nothing' -or [regex]::Matches($box, [regex]::Escape($slovakName)).Count -ne 2) { throw "restore box: $box" }
     ($again -join '|') -ceq ($english -join '|') -and $row.Cb.IsChecked
 }
 
@@ -267,6 +276,11 @@ Check 'window: the size is saved and restored within limits' {
     Save-WindowPlacement
     $saved = Read-SavedSettings
     if (-not $saved.maximized -or $saved.width -ne 960) { throw 'maximised' }
+    Update-WindowState
+    $window.WindowState = 'Minimized'
+    Update-WindowState
+    Save-WindowPlacement
+    if (-not (Read-SavedSettings).maximized) { throw 'minimising lost the maximised state' }
     Read-Settings
     (New-ToolboxWindow).WindowState -eq 'Maximized'
 }

@@ -97,6 +97,15 @@ Check 'texts: Get-ItemText gives the Slovak text after sk and the English after 
                 }
             }
         }
+        Set-TextLanguage 'sk'
+        if ((Get-ItemText @{ name = 'Plain'; sk = @{ description = 'x' } } 'name') -cne 'Plain' -or
+            (Get-ItemText @{ name = 'Plain' } 'name') -cne 'Plain') { throw 'a missing translation did not fall back to English' }
+
+        function Get-UICulture { [Globalization.CultureInfo]$culture }
+        foreach ($case in @('sk-SK', 'sk'), @('cs-CZ', 'sk'), @('en-GB', 'en'), @('de-DE', 'en')) {
+            $culture = $case[0]
+            if ((Resolve-Language 'system') -cne $case[1]) { throw "Windows in $culture gave $(Resolve-Language 'system')" }
+        }
     } finally { Restore-TextTestState $state }
     $true
 }
@@ -121,6 +130,7 @@ Check 'texts: Get-Text returns unknown keys, formats arguments and uses translat
         $TextState.Table = @{}
         if ((Get-Text 'Not a real key') -cne 'Not a real key') { throw 'an unknown key was not returned as it is' }
         if ((Get-Text 'Installed {0} of {1}' 3 10) -cne 'Installed 3 of 10') { throw 'arguments were not formatted' }
+        if ((Get-Text '{0} selected' 0) -cne '0 selected') { throw 'a single 0 was not formatted' }
         if ((Get-TextFromCaller 'Eva') -cne 'Hello Eva') { throw 'a caller with its own $Text parameter broke Get-Text' }
 
         $TextState.Table = @{ 'Hello {0}' = ('Ahoj ' + [char]0x00E1 + ' {0}') }
@@ -276,6 +286,8 @@ Check 'texts: the build stops on a bad sk block' {
 Check 'texts: the build stops on a bad texts file' {
     $cases = @(
         @{ Name = 'array of two forms';   Json = '{"app|apps":["a","b"]}';        Want = 'mustbeexactlythreenon-emptystrings' },
+        @{ Name = 'array with a blank';   Json = '{"app|apps":["a"," ","c"]}';    Want = 'mustbeexactlythreenon-emptystrings' },
+        @{ Name = 'array with a number';  Json = '{"app|apps":["a",2,"c"]}';      Want = 'mustbeexactlythreenon-emptystrings' },
         @{ Name = 'array without a pipe'; Json = '{"app":["a","b","c"]}';          Want = 'itskeymustbe' },
         @{ Name = 'number';               Json = '{"Installed {0}":5}';           Want = 'mustbeanon-emptystringoranarray' },
         @{ Name = 'empty string';         Json = '{"Done":"   "}';                Want = 'isempty' }

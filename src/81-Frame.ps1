@@ -101,6 +101,8 @@ function Test-WindowElevated {
 function Update-WindowState {
     if (-not $Ui.BtnMaximize) { return }
     $maximized = $Ui.Window.WindowState -eq 'Maximized'
+    # A minimised window goes back to the state it had before.
+    if ($Ui.Window.WindowState -ne 'Minimized') { $Ui.WasMaximized = $maximized }
     $Ui.MaximizeGlyph.Data = [Windows.Media.Geometry]::Parse($(
         if ($maximized) { 'M0.5,2.5 H7.5 V9.5 H0.5 Z M2.5,2.5 V0.5 H9.5 V7.5 H7.5' } else { 'M0.5,0.5 H9.5 V9.5 H0.5 Z' }))
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMaximize, $(
@@ -137,7 +139,8 @@ function Save-WindowPlacement {
         $rule = $SettingRules[$entry[0]]
         [void](Set-Setting $entry[0] ([int][Math]::Max($rule.Min, [Math]::Min($rule.Max, $entry[1]))))
     }
-    if ($window.WindowState -ne 'Minimized') { [void](Set-Setting 'maximized' ($window.WindowState -eq 'Maximized')) }
+    $maximized = if ($window.WindowState -eq 'Minimized') { [bool]$Ui.WasMaximized } else { $window.WindowState -eq 'Maximized' }
+    [void](Set-Setting 'maximized' $maximized)
 }
 
 function Update-MaximizedInset {

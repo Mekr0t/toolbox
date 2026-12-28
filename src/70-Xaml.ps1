@@ -174,7 +174,7 @@ $XamlPages = @'
                     <Button x:Name="BtnUninstall" Content="Uninstall selected" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
                     <Button x:Name="BtnUpdate"    Content="Update selected"    Style="{StaticResource Btn}" Margin="0,0,8,6"/>
                     <Button x:Name="BtnSelectUpdates" Content="Select updates" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnAppsNone"  Content="Clear"              Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                    <Button x:Name="BtnAppsNone"  Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
                     <CheckBox x:Name="Reinstall" Content="Reinstall" VerticalAlignment="Center" Margin="4,0,8,6" FontSize="13"
                               ToolTip="Also run the installer for apps that are already installed."/>
                     <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
@@ -192,7 +192,7 @@ $XamlPages = @'
                   <WrapPanel>
                     <Button x:Name="BtnTweakApply" Content="Apply selected" Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
                     <Button x:Name="BtnTweakUndo"  Content="Undo selected"  Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnTweaksNone" Content="Clear"          Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                    <Button x:Name="BtnTweaksNone" Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
                     <TextBlock x:Name="TweaksCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
                   </WrapPanel>
                 </Border>
@@ -207,7 +207,7 @@ $XamlPages = @'
                 <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
                   <WrapPanel>
                     <Button x:Name="BtnRunScripts"  Content="Run selected" Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnScriptsNone" Content="Clear"        Style="{StaticResource Btn}" Margin="0,0,8,6"/>
+                    <Button x:Name="BtnScriptsNone" Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
                     <TextBlock x:Name="ScriptsCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
                   </WrapPanel>
                 </Border>

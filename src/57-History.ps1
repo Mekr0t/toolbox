@@ -321,13 +321,13 @@ function Get-RestorePlan {
         if ($action.restored -or $action.status -in 'pending', 'skipped') { continue }
         $name = Get-ItemProp $action.item 'name' (Get-ItemProp $action.item 'id' '?')
         switch ($action.kind) {
-            'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored"; Reason = 'script'; Name = $name } }
-            'update' { $notes += @{ Level = 'dim'; Text = "$name : an update cannot be restored"; Reason = 'update'; Name = $name } }
+            'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored"; Reason = 'script'; Action = $action } }
+            'update' { $notes += @{ Level = 'dim'; Text = "$name : an update cannot be restored"; Reason = 'update'; Action = $action } }
             { $_ -in 'install', 'uninstall' } {
                 if ($action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $action.item)) {
-                    $notes += @{ Level = 'warn'; Text = "$name : reinstall it from the Microsoft Store"; Reason = 'store'; Name = $name }
+                    $notes += @{ Level = 'warn'; Text = "$name : reinstall it from the Microsoft Store"; Reason = 'store'; Action = $action }
                 } elseif (-not $Apps) {
-                    $notes += @{ Level = 'dim'; Text = "$name : app left as it is"; Reason = 'left'; Name = $name }
+                    $notes += @{ Level = 'dim'; Text = "$name : app left as it is"; Reason = 'left'; Action = $action }
                 } elseif (Test-ActionRestorable $action) {
                     $reverse = if ($action.kind -eq 'install') { 'uninstall' } else { 'install' }
                     $steps += @{ Kind = $reverse; Item = $action.item; Index = $i }
@@ -335,12 +335,12 @@ function Get-RestorePlan {
                     $why = if ($action.kind -eq 'install') { 'it is not certain that this run added it' }
                            else { 'it was not detected before the run, or is still present' }
                     $reason = if ($action.kind -eq 'install') { 'unsure' } else { 'present' }
-                    $notes += @{ Level = 'warn'; Text = "$name : app skipped, $why"; Reason = $reason; Name = $name }
+                    $notes += @{ Level = 'warn'; Text = "$name : app skipped, $why"; Reason = $reason; Action = $action }
                 }
             }
             default {
                 if (Test-ActionRestorable $action) { $steps += @{ Kind = 'revert'; Item = $action.item; Index = $i } }
-                else { $notes += @{ Level = 'dim'; Text = "$name : it changed nothing"; Reason = 'nothing'; Name = $name } }
+                else { $notes += @{ Level = 'dim'; Text = "$name : it changed nothing"; Reason = 'nothing'; Action = $action } }
             }
         }
     }
@@ -512,7 +512,7 @@ function Get-OperationTime {
 function Get-RestoreNoteText {
     # The note of Get-RestorePlan in the language of the window.
     param([hashtable] $Note)
-    $name = $Note.Name
+    $name = Get-ActionName $Note.Action
     switch ($Note.Reason) {
         'script'  { Get-Text '{0}: a script cannot be restored' $name }
         'update'  { Get-Text '{0}: an update cannot be restored' $name }
@@ -530,7 +530,7 @@ function Get-RestoreSummary {
     param([hashtable] $Operation, [int] $MaxLines = 20)
     $plan = Get-RestorePlan $Operation $true
     $lines = @($plan.Steps | ForEach-Object {
-        $name = Get-ItemProp $_.Item 'name' '?'
+        $name = Get-ActionName @{ kind = $_.Kind; item = $_.Item }
         switch ($_.Kind) {
             'revert'    { Get-Text 'Restore settings: {0}' $name }
             'uninstall' { Get-Text 'Uninstall app: {0}' $name }
@@ -544,7 +544,7 @@ function Get-RestoreSummary {
         $lines = @($lines[0..($MaxLines - 1)]) + (Get-Text '... and {0} more' $more)
     }
 
-    $text = "$($Operation.title)`n$(Get-OperationTime $Operation)`n`n"
+    $text = "$(Get-OperationTitleText $Operation.title)`n$(Get-OperationTime $Operation)`n`n"
     $default = 'OK'
     if (-not $plan.Steps.Count) {
         $text += (@(Get-Text 'Nothing left to restore.') + $lines) -join "`n"
