@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists') {
+        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -90,6 +90,7 @@ $Toolbox = @{
     BaseUrl = $dist; DataDir = $testDir
     BackupDir = (Join-Path $testDir 'backups')
     HistoryDir = (Join-Path $testDir 'history')
+    SettingsFile = (Join-Path $testDir 'settings.json')
     LogFile = (Join-Path $testDir 'test.log')
     Manifest = $null
 }
@@ -482,6 +483,10 @@ Write-Host ''
 $CheckGroup = 'apps'
 . (Join-Path $PSScriptRoot 'app-tests.ps1')
 . (Join-Path $PSScriptRoot 'release-tests.ps1')
+$CheckGroup = 'texts'
+. (Join-Path $PSScriptRoot 'text-tests.ps1')
+$CheckGroup = 'window'
+. (Join-Path $PSScriptRoot 'window-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red

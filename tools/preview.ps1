@@ -27,6 +27,7 @@ $Toolbox = @{
     DataDir = (Join-Path $env:TEMP 'toolbox-preview')
     BackupDir = (Join-Path $env:TEMP 'toolbox-preview\backups')
     HistoryDir = (Join-Path $env:TEMP 'toolbox-preview\history')
+    SettingsFile = (Join-Path $env:TEMP 'toolbox-preview\settings.json')
     LogFile = (Join-Path $env:TEMP 'toolbox-preview\preview.log')
     Manifest = $null
 }

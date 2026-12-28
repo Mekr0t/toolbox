@@ -84,7 +84,7 @@ function Read-CatalogDir {
         try {
             # PS 5.1 hands a JSON array to the pipeline as ONE object, so @() would
             # wrap it instead of unrolling it.
-            $data   = Get-Content $file.FullName -Raw | ConvertFrom-Json
+            $data   = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             $parsed = if ($data -is [Array]) { $data } else { @($data) }
         } catch {
             throw "$($file.Name): invalid JSON - $($_.Exception.Message)"
@@ -106,8 +106,15 @@ $scripts = Read-CatalogDir 'scripts'
 $presets = @()
 $presetFile = Join-Path $root 'catalog\presets.json'
 if (Test-Path $presetFile) {
-    $data    = Get-Content $presetFile -Raw | ConvertFrom-Json
+    $data    = Get-Content $presetFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $presets = if ($data -is [Array]) { $data } else { @($data) }
+}
+
+# window texts, one file per language
+$texts = [ordered]@{}
+foreach ($file in Get-ChildItem (Join-Path $root 'catalog\texts') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name) {
+    try { $texts[$file.BaseName] = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { throw "$($file.Name): invalid JSON - $($_.Exception.Message)" }
 }
 
 # duplicate ids would make presets ambiguous
@@ -137,7 +144,10 @@ $manifestJson = [ordered]@{
     tweaks    = $tweaks
     scripts   = $scripts
     presets   = $presets
+    texts     = $texts
 } | ConvertTo-Json -Depth 12
+# Plain ASCII, so that no server, proxy or editor can damage an accent.
+$manifestJson = [regex]::Replace($manifestJson, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
 Write-Utf8NoBom -Path (Join-Path $dist 'manifest.json') -Text $manifestJson
 
 # --- 2. payloads -------------------------------------------------------------
