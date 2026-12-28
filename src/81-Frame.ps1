@@ -2,7 +2,8 @@
 #  Toolbox :: window frame - title bar, sidebar, status bar and settings
 # =============================================================================
 
-$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings'
+# In the order of the tabs; the sidebar has its own.
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates'
 
 # --- pages -------------------------------------------------------------------
 
@@ -27,9 +28,27 @@ function Sync-Page {
     Update-PageHeader
 }
 
+function Set-PageContent {
+    # Apps and Updates are one list: it moves to the page that is shown.
+    param([string] $Page)
+    $Ui.Page = $Page
+    if ($Page -notin 'apps', 'updates') { return }
+    $target = if ($Page -eq 'apps') { $Ui.AppsTab } else { $Ui.UpdatesTab }
+    if ($target.Content -ne $Ui.AppsView) {
+        $Ui.AppsTab.Content = $null
+        $Ui.UpdatesTab.Content = $null
+        $target.Content = $Ui.AppsView
+    }
+    $Ui.AppChips.Visibility = if ($Page -eq 'apps') { 'Visible' } else { 'Hidden' }
+    $Ui.CategoryBox.IsEnabled = $Page -eq 'updates' -or $Ui.AppFilter -ne 'preinstalled'
+    Update-Filter
+    Update-Counts
+}
+
 function Update-PageHeader {
     if (-not $Ui.PageTitle) { return }
     $page = Get-CurrentPage
+    if ($Ui.Page -ne $page) { Set-PageContent $page }
     $sub = ''
     switch ($page) {
         'apps' {
@@ -38,13 +57,20 @@ function Update-PageHeader {
             $installed = @($apps | Where-Object { Get-ItemProp $_ 'installed' $false }).Count
             $sub = Get-Text '{0} in the catalog, {1}' (Get-PluralText $apps.Count 'app' 'apps') (Get-PluralText $installed 'installed' 'installed')
         }
+        'updates' {
+            $title = Get-Text 'Updates'
+            $sub = Get-Text 'Apps in the catalog that have a newer version'
+        }
         'tweaks' {
             $title = Get-Text 'System tweaks'
-            $sub = Get-PluralText @($Toolbox.Manifest.tweaks).Count 'tweak' 'tweaks'
+            $all = @($Toolbox.Manifest.tweaks | Where-Object { $_ }).Count
+            $sub = if ($Ui.TweakStates -and $Ui.TweakStates.Count -ge $all) {
+                Get-Text '{0} of {1} on' @($Ui.TweakStates.Values | Where-Object { $_ -eq 'on' }).Count $all
+            } else { Get-PluralText $all 'tweak' 'tweaks' }
         }
         'scripts' {
             $title = Get-Text 'Scripts'
-            $sub = Get-PluralText @($Toolbox.Manifest.scripts).Count 'script' 'scripts'
+            $sub = Get-Text 'One-off tasks for upkeep and preparing the PC'
         }
         'history' {
             $title = Get-Text 'History'
@@ -55,7 +81,7 @@ function Update-PageHeader {
     $Ui.PageTitle.Text = $title
     $Ui.PageSub.Text = $sub
     $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
-    $Ui.SearchArea.Visibility = if ($page -in 'apps', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
+    $Ui.SearchArea.Visibility = if ($page -in 'apps', 'updates', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
 }
 
 # --- sidebar -----------------------------------------------------------------
@@ -66,7 +92,8 @@ function Update-Navigation {
     param([double] $Width = $Ui.Root.ActualWidth)
     if ($Width -le 0) { $Width = $Ui.Window.Width }
     $narrow = $Width -lt 1100
-    if ($narrow -ne $Ui.Narrow) { $Ui.Narrow = $narrow; $Ui.NavPeek = $false }
+    $changed = $narrow -ne $Ui.Narrow
+    if ($changed) { $Ui.Narrow = $narrow; $Ui.NavPeek = $false }
     $open = if ($narrow) { [bool]$Ui.NavPeek } else { $Settings['navOpen'] }
     $Ui.NavOpen = $open
     $Ui.NavColumn.Width = New-Object Windows.GridLength($(if ($open) { 232 } else { 56 }))
@@ -82,6 +109,8 @@ function Update-Navigation {
         $text.Visibility = $shown
         $Ui[$name].ToolTip = if (-not $open) { $text.Text }
     }
+    Update-Badge
+    if ($changed) { Set-DetailPlacement; Set-AppColumns }
     $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
 }

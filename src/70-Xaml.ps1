@@ -87,6 +87,14 @@ $XamlFrame = @'
                 <TextBlock x:Name="NavAppsText" Text="Apps" VerticalAlignment="Center"/>
               </StackPanel>
             </RadioButton>
+            <RadioButton x:Name="NavUpdates" Style="{StaticResource Nav}" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Updates">
+              <DockPanel LastChildFill="False">
+                <Viewbox Width="18" Height="18"><Canvas Width="20" Height="20"><Path Data="@arrow-sync@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
+                <TextBlock x:Name="NavUpdatesText" Text="Updates" VerticalAlignment="Center" Margin="13,0,0,0"/>
+                <TextBlock x:Name="NavUpdatesBadge" x:Uid="fixed" DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Amber}" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
+              </DockPanel>
+            </RadioButton>
             <RadioButton x:Name="NavTweaks" Style="{StaticResource Nav}" AutomationProperties.Name="System tweaks">
               <StackPanel Orientation="Horizontal">
                 <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@options@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
@@ -155,64 +163,134 @@ $XamlFrame = @'
 
 $XamlPages = @'
           <TabControl x:Name="Tabs" Grid.Row="1" Style="{StaticResource Pages}">
-            <TabItem x:Uid="fixed" Header="apps" Focusable="False" AutomationProperties.Name="Apps">
-              <DockPanel>
-                <WrapPanel DockPanel.Dock="Top" Margin="28,0,20,4">
-                  <TextBlock Text="Preset" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,0,8,6"/>
-                  <ComboBox x:Name="PresetCombo" Width="230" Margin="0,0,8,6" AutomationProperties.Name="Preset"/>
-                  <Button x:Name="BtnApplyPreset" Content="Select" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                  <Button x:Name="BtnImport" Content="Import" Style="{StaticResource Btn}" Margin="0,0,8,6"
-                          ToolTip="Tick what a saved list names. Nothing is installed."/>
-                  <Button x:Name="BtnExport" Content="Export" Style="{StaticResource Btn}" Margin="0,0,8,6"
-                          ToolTip="Save what is ticked as a list."/>
-                  <CheckBox x:Name="HideInstalled" Content="Hide installed" VerticalAlignment="Center"
-                            Margin="6,0,0,6" FontSize="13"/>
-                </WrapPanel>
-                <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-                  <WrapPanel>
-                    <Button x:Name="BtnInstall"   Content="Install selected"   Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnUninstall" Content="Uninstall selected" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnUpdate"    Content="Update selected"    Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnSelectUpdates" Content="Select updates" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnAppsNone"  Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <CheckBox x:Name="Reinstall" Content="Reinstall" VerticalAlignment="Center" Margin="4,0,8,6" FontSize="13"
-                              ToolTip="Also run the installer for apps that are already installed."/>
-                    <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
+            <TabItem x:Name="AppsTab" x:Uid="fixed" Header="apps" Focusable="False" AutomationProperties.Name="Apps">
+              <DockPanel x:Name="AppsView">
+                <DockPanel DockPanel.Dock="Top" Margin="28,0,28,8">
+                  <ComboBox x:Name="CategoryBox" DockPanel.Dock="Right" MinWidth="160" VerticalAlignment="Top"
+                            AutomationProperties.Name="Category"/>
+                  <WrapPanel x:Name="AppChips">
+                    <RadioButton x:Name="ChipAll" Tag="all" GroupName="appchips" Style="{StaticResource Chip}" Content="All" IsChecked="True"/>
+                    <RadioButton x:Name="ChipInstalled" Tag="installed" GroupName="appchips" Style="{StaticResource Chip}" Content="Installed"/>
+                    <RadioButton x:Name="ChipMissing" Tag="missing" GroupName="appchips" Style="{StaticResource Chip}" Content="Not installed"/>
+                    <RadioButton x:Name="ChipFavourites" Tag="favourites" GroupName="appchips" Style="{StaticResource Chip}" Content="Favourites"/>
+                    <RadioButton x:Name="ChipPreinstalled" Tag="preinstalled" GroupName="appchips" Style="{StaticResource Chip}" Content="Preinstalled"/>
+                    <RadioButton x:Name="ChipSelected" x:Uid="fixed" Tag="selected" GroupName="appchips"
+                                 Style="{StaticResource Chip}" Visibility="Collapsed"/>
                   </WrapPanel>
-                </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                  <StackPanel x:Name="AppsPanel" Margin="28,6,16,0"/>
-                </ScrollViewer>
+                </DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="28,0,28,8" MinHeight="34">
+                  <Button x:Name="BtnLists" DockPanel.Dock="Right" Content="Presets and lists" Style="{StaticResource Btn}"
+                          Margin="8,0,0,0" VerticalAlignment="Top"/>
+                  <WrapPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Margin="0,0,10,0" MinHeight="18"
+                               Foreground="{DynamicResource Muted}"/>
+                    <Button x:Name="BtnInstall" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                    <Button x:Name="BtnUpdate" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                    <Button x:Name="BtnUninstall" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                    <Button x:Name="BtnUpdateAll" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                    <Button x:Name="BtnAppsNone" Content="Clear selection" Style="{StaticResource Btn}"/>
+                  </WrapPanel>
+                </DockPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,1">
+                      <Grid x:Name="AppHead" Margin="0,0,12,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="110"/><ColumnDefinition Width="170"/>
+                      </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="AppsAll" Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                  AutomationProperties.Name="Select all shown" ToolTip="Select all shown"/>
+                        <Button x:Name="SortName" Grid.Column="1" Style="{StaticResource HeadButton}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="App"/>
+                          <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.2" Width="9" Height="5"
+                                Margin="6,2,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                        <Button x:Name="SortVersion" Grid.Column="2" Style="{StaticResource HeadButton}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="Version"/>
+                          <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.2" Width="9" Height="5"
+                                Margin="6,2,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                        <Button x:Name="SortAvailable" Grid.Column="3" Style="{StaticResource HeadButton}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="Available"/>
+                          <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.2" Width="9" Height="5"
+                                Margin="6,2,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                        <Button x:Name="SortState" Grid.Column="4" Style="{StaticResource HeadButton}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="State"/>
+                          <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.2" Width="9" Height="5"
+                                Margin="6,2,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      </Grid>
+                    </Border>
+                    <Grid>
+                      <ScrollViewer VerticalScrollBarVisibility="Visible" Focusable="False">
+                        <StackPanel x:Name="AppsPanel"/>
+                      </ScrollViewer>
+                      <TextBlock x:Name="AppsEmpty" Margin="28,20" VerticalAlignment="Top" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                    </Grid>
+                  </DockPanel>
+                  <Border x:Name="DetailPane" Grid.Column="1" Width="330" HorizontalAlignment="Right" Visibility="Collapsed"
+                          Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1,1,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                      <StackPanel x:Name="DetailPanel" Margin="22,20,16,16"/>
+                    </ScrollViewer>
+                  </Border>
+                </Grid>
               </DockPanel>
             </TabItem>
 
             <TabItem x:Uid="fixed" Header="tweaks" Focusable="False" AutomationProperties.Name="System tweaks">
               <DockPanel>
-                <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-                  <WrapPanel>
-                    <Button x:Name="BtnTweakApply" Content="Apply selected" Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnTweakUndo"  Content="Undo selected"  Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnTweaksNone" Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <TextBlock x:Name="TweaksCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
-                  </WrapPanel>
-                </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                  <StackPanel x:Name="TweaksPanel" Margin="28,0,16,0"/>
+                <WrapPanel DockPanel.Dock="Top" Margin="28,0,28,8">
+                  <RadioButton x:Name="ChipTweakAll" Tag="all" GroupName="tweakchips" Style="{StaticResource Chip}" Content="All" IsChecked="True"/>
+                  <RadioButton x:Name="ChipTweakActive" Tag="active" GroupName="tweakchips" Style="{StaticResource Chip}" Content="Active"/>
+                  <RadioButton x:Name="ChipTweakLow" Tag="low" GroupName="tweakchips" Style="{StaticResource Chip}" Content="Low risk"/>
+                  <RadioButton x:Name="ChipTweakAdvanced" Tag="advanced" GroupName="tweakchips" Style="{StaticResource Chip}" Content="Advanced"/>
+                  <RadioButton x:Name="ChipTweakHigh" Tag="high" GroupName="tweakchips" Style="{StaticResource Chip}" Content="High risk"/>
+                </WrapPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="28,0,28,0" MinHeight="34">
+                  <TextBlock x:Name="TweaksCount" VerticalAlignment="Center" Margin="0,0,10,0"
+                             Foreground="{DynamicResource Muted}"/>
+                  <Button x:Name="BtnTweakApply" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnTweakUndo" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnTweaksNone" Content="Clear selection" Style="{StaticResource Btn}"/>
+                </WrapPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                  <StackPanel Margin="28,0,16,16">
+                    <StackPanel x:Name="TweaksPanel"/>
+                    <TextBlock x:Name="TweaksEmpty" Margin="0,16,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                  </StackPanel>
                 </ScrollViewer>
               </DockPanel>
             </TabItem>
 
             <TabItem x:Uid="fixed" Header="scripts" Focusable="False" AutomationProperties.Name="Scripts">
               <DockPanel>
-                <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-                  <WrapPanel>
-                    <Button x:Name="BtnRunScripts"  Content="Run selected" Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnScriptsNone" Content="Clear selection" Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                    <TextBlock x:Name="ScriptsCount" VerticalAlignment="Center" Margin="6,0,0,6" Foreground="{DynamicResource Muted}"/>
-                  </WrapPanel>
-                </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                  <StackPanel x:Name="ScriptsPanel" Margin="28,0,16,0"/>
+                <WrapPanel DockPanel.Dock="Top" Margin="28,0,28,0" MinHeight="34">
+                  <TextBlock x:Name="ScriptsCount" VerticalAlignment="Center" Margin="0,0,10,0"
+                             Foreground="{DynamicResource Muted}"/>
+                  <Button x:Name="BtnRunScripts" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnScriptsNone" Content="Clear selection" Style="{StaticResource Btn}"/>
+                </WrapPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                  <StackPanel Margin="28,0,16,16">
+                    <StackPanel x:Name="ScriptsPanel"/>
+                    <TextBlock x:Name="ScriptsEmpty" Margin="0,16,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                  </StackPanel>
                 </ScrollViewer>
               </DockPanel>
             </TabItem>
@@ -276,6 +354,7 @@ $XamlPages = @'
                           <DockPanel>
                             <ComboBox x:Name="SetStart" DockPanel.Dock="Right" Width="190" AutomationProperties.Name="Start screen">
                               <ComboBoxItem Tag="apps" Content="Apps"/>
+                              <ComboBoxItem Tag="updates" Content="Updates"/>
                               <ComboBoxItem Tag="tweaks" Content="System tweaks"/>
                               <ComboBoxItem Tag="scripts" Content="Scripts"/>
                               <ComboBoxItem Tag="history" Content="History"/>
@@ -345,6 +424,8 @@ $XamlPages = @'
                 </Grid>
               </ScrollViewer>
             </TabItem>
+
+            <TabItem x:Name="UpdatesTab" x:Uid="fixed" Header="updates" Focusable="False" AutomationProperties.Name="Updates"/>
           </TabControl>
 '@
 

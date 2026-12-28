@@ -7,16 +7,19 @@
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 
 # The named elements of the window, each in $Ui under its name.
-$GuiElements = 'PresetCombo', 'BtnApplyPreset', 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsPanel', 'TweaksPanel',
-    'ScriptsPanel', 'BtnInstall', 'BtnUninstall', 'BtnAppsNone', 'AppsCount', 'BtnTweakApply', 'BtnTweakUndo',
-    'BtnTweaksNone', 'TweaksCount', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'HistoryList', 'HistoryEmpty',
-    'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnDetails', 'LogPanel',
-    'HideInstalled', 'BtnUpdate', 'BtnSelectUpdates', 'Reinstall', 'BtnImport', 'BtnExport', 'BtnRetry', 'RestartPending',
-    'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavTweaks', 'NavScripts', 'NavHistory',
-    'NavSettings', 'NavAppsText', 'NavTweaksText', 'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog',
-    'FootCatalogIcon', 'FootCatalogText', 'FootAdmin', 'FootAdminText', 'BtnMenu', 'BtnMinimize', 'BtnMaximize',
-    'MaximizeGlyph', 'BtnWindowClose', 'SettingsScroll', 'SetTheme', 'SetLanguage', 'SetStart', 'SetCompact',
-    'BtnCheckCatalog', 'CatalogSource', 'CatalogResult', 'BtnOpenLogs', 'LogPath', 'AboutName', 'AboutBuilt'
+$GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'UpdatesTab', 'AppsView', 'AppsPanel', 'TweaksPanel',
+    'ScriptsPanel', 'AppChips', 'ChipAll', 'ChipInstalled', 'ChipMissing', 'ChipFavourites', 'ChipPreinstalled', 'ChipSelected',
+    'CategoryBox', 'BtnInstall', 'BtnUpdate', 'BtnUninstall', 'BtnUpdateAll', 'BtnAppsNone', 'AppsCount', 'BtnLists', 'AppHead',
+    'AppsAll', 'SortName', 'SortVersion', 'SortAvailable', 'SortState', 'AppsEmpty', 'DetailPane', 'DetailPanel', 'ChipTweakAll',
+    'ChipTweakActive', 'ChipTweakLow', 'ChipTweakAdvanced', 'ChipTweakHigh', 'BtnTweakApply', 'BtnTweakUndo',
+    'BtnTweaksNone', 'TweaksCount', 'TweaksEmpty', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'ScriptsEmpty', 'HistoryList',
+    'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnDetails',
+    'LogPanel', 'BtnRetry', 'RestartPending', 'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavUpdates',
+    'NavTweaks', 'NavScripts', 'NavHistory', 'NavSettings', 'NavAppsText', 'NavUpdatesText', 'NavUpdatesBadge', 'NavTweaksText',
+    'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog', 'FootCatalogIcon', 'FootCatalogText', 'FootAdmin',
+    'FootAdminText', 'BtnMenu', 'BtnMinimize', 'BtnMaximize', 'MaximizeGlyph', 'BtnWindowClose', 'SettingsScroll', 'SetTheme',
+    'SetLanguage', 'SetStart', 'SetCompact', 'BtnCheckCatalog', 'CatalogSource', 'CatalogResult', 'BtnOpenLogs', 'LogPath',
+    'AboutName', 'AboutBuilt'
 
 $Ui   = @{}
 $Rows = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -37,196 +40,27 @@ function Add-LogLine {
     $Ui.LogBox.ScrollToEnd()
 }
 
-function New-ItemRow {
-    <#  One catalog entry -> a CheckBox with a name line and a muted description. #>
-    param([hashtable] $Item, [string] $Kind)
-
-    $cb = New-Object Windows.Controls.CheckBox
-    $cb.Tag = $Item
-    $cb.IsChecked = [bool](Get-ItemProp $Item 'default' $false)
-
-    $stack = New-Object Windows.Controls.StackPanel
-
-    # A wrap panel, so that a long marker moves below the name.
-    $titleRow = New-Object Windows.Controls.WrapPanel
-    $title = New-Object Windows.Controls.TextBlock
-    $title.FontWeight = 'SemiBold'
-    $title.TextWrapping = 'Wrap'
-    [void]$titleRow.Children.Add($title)
-
-    # Filled in by Set-RowMarker once detection has run.
-    $marker = New-Object Windows.Controls.TextBlock
-    $marker.FontSize = 12
-    $marker.Margin = '10,0,0,0'
-    $marker.VerticalAlignment = 'Center'
-    $marker.Visibility = 'Collapsed'
-    Set-ColourKey $marker 'Ok'
-    [void]$titleRow.Children.Add($marker)
-    [void]$stack.Children.Add($titleRow)
-
-    $sub = New-Object Windows.Controls.TextBlock
-    $sub.FontSize = 12
-    $sub.TextWrapping = 'Wrap'
-    Set-ColourKey $sub 'Muted'
-    [void]$stack.Children.Add($sub)
-    $cb.Content = $stack
-
-    $tip = @(Get-ItemProp $Item 'id' ''; Get-ItemProp $Item 'link' '') | Where-Object { $_ }
-    if ($tip) { $cb.ToolTip = ($tip -join '  ') }
-
-    $cb.Add_Checked({   Update-Counts }) | Out-Null
-    $cb.Add_Unchecked({ Update-Counts }) | Out-Null
-
-    $row = @{ Cb = $cb; Marker = $marker; Title = $title; Desc = $sub }
-    Set-RowText $row
-    $row
-}
-
-function Set-RowText {
-    param([hashtable] $Row)
-    $item = $Row.Cb.Tag
-    $name = Get-ItemText $item 'name'
-    if (-not $name) { $name = '' + (Get-ItemProp $item 'id' '?') }
-    $Row.Title.Text = $name
-    [Windows.Automation.AutomationProperties]::SetName($Row.Cb, $name)
-    $Row.Desc.Text = Get-ItemText $item 'description'
-    $Row.Desc.Visibility = if ($Row.Desc.Text -and -not $Settings['compact']) { 'Visible' } else { 'Collapsed' }
-}
-
-function Set-RowMarker {
-    param($Row)
-    $item = $Row.Cb.Tag
-    $update = Get-ItemProp $item 'update' $null
-    $key = 'Ok'
-    if ($update) {
-        $key = 'Amber'
-        $Row.Marker.Text = Get-Text 'installed {0}  {1}  {2}' $update.Current ([string][char]0x2192) $update.Available
-    } elseif (Get-ItemProp $item 'installed' $false) {
-        $version = '' + (Get-ItemProp $item 'installedVersion' '')
-        $Row.Marker.Text = if ($version) { Get-Text 'installed {0}' $version } else { Get-Text 'installed' }
-    } else {
-        $Row.Marker.Visibility = 'Collapsed'
-        return
-    }
-    Set-ColourKey $Row.Marker $key
-    $Row.Marker.Visibility = 'Visible'
-}
-
-function Set-GroupHeader {
-    param($Expander)
-    $Expander.Header = '{0}  ({1})' -f (Get-Text $Expander.Tag.Name), $Expander.Tag.Count
-}
-
-function Update-ListTexts {
-    # Names, descriptions, markers and category titles in the current language.
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        $done = @{}
-        foreach ($row in $Rows[$kind]) {
-            Set-RowText $row
-            Set-RowMarker $row
-            if (-not $done[$row.Expander]) { Set-GroupHeader $row.Expander; $done[$row.Expander] = $true }
-        }
-    }
-}
-
 function Sync-InstalledMarkers {
     <#  Rescans Add/Remove Programs and repaints the markers. Called once after
         the window is up (so startup stays instant) and again after every plan,
         because installing something is exactly what makes the markers stale. #>
     $summary = Update-InstalledState
-    foreach ($row in $Rows['apps']) { Set-RowMarker $row }
-    Update-Filter
+    Update-AppList
     Update-PageHeader
     $summary
-}
-
-function Get-SearchText {
-    # Everything a search can find the entry by, in both languages.
-    param([hashtable] $Item)
-    $category = [string](Get-ItemProp $Item 'category' '')
-    $words = @(Get-ItemProp $Item 'name' ''; Get-ItemProp $Item 'id' ''; Get-ItemProp $Item 'description' ''; $category)
-    $sk = Get-ItemProp $Item 'sk' $null
-    if ($sk -is [hashtable]) { $words += @($sk['name'], $sk['description']) }
-    $texts = if ($Toolbox.Manifest) { Get-ItemProp $Toolbox.Manifest 'texts' $null }
-    if ($texts -is [hashtable] -and $texts['sk'] -is [hashtable]) { $words += $texts['sk'][$category] }
-    ($words -join ' ').ToLower()
-}
-
-function Build-Panel {
-    <#  Fills one tab: category expanders, each holding its item checkboxes. #>
-    # NB: the local must not share a name with the script-level Rows table --
-    # PowerShell is case-insensitive, so it would shadow it.
-    param([string] $Kind, [object[]] $Items, $Panel)
-    $built = @()
-    $Panel.Children.Clear()
-    foreach ($group in (Group-ByCategory $Items)) {
-        $exp = New-Object Windows.Controls.Expander
-        $exp.Tag = @{ Name = $group.Name; Count = @($group.Items).Count }
-        Set-GroupHeader $exp
-        $inner = New-Object Windows.Controls.StackPanel
-        $inner.Margin = '16,0,16,10'
-        foreach ($item in $group.Items) {
-            $row = New-ItemRow -Item $item -Kind $Kind
-            [void]$inner.Children.Add($row.Cb)
-            $row.Expander = $exp
-            $row.Haystack = Get-SearchText $item
-            $built += $row
-        }
-        $exp.Content = $inner
-        [void]$Panel.Children.Add($exp)
-    }
-    $Rows[$Kind] = $built
-}
-
-function Get-Checked {
-    param([string] $Kind)
-    @($Rows[$Kind] | Where-Object { $_.Cb.IsChecked } | ForEach-Object { $_.Cb.Tag })
-}
-
-function Clear-Checked {
-    param([string] $Kind)
-    foreach ($row in $Rows[$Kind]) { $row.Cb.IsChecked = $false }
-}
-
-function Update-Counts {
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        $n   = @(Get-Checked $kind).Count
-        $key = ($kind.Substring(0,1).ToUpper() + $kind.Substring(1) + 'Count')
-        if ($Ui[$key]) { $Ui[$key].Text = if ($n) { Get-Text '{0} selected' $n } else { '' } }
-    }
-}
-
-function Update-Filter {
-    $needle = ('' + $Ui.SearchBox.Text).Trim().ToLower()
-    $Ui.SearchHint.Visibility = if ($needle) { 'Collapsed' } else { 'Visible' }
-    $hideInstalled = [bool]($Ui.HideInstalled -and $Ui.HideInstalled.IsChecked)
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        $seen = @{}
-        foreach ($row in $Rows[$kind]) {
-            $hit = (-not $needle) -or $row.Haystack.Contains($needle)
-            if ($hit -and $hideInstalled -and $kind -eq 'apps' -and
-                (Get-ItemProp $row.Cb.Tag 'installed' $false)) { $hit = $false }
-            $row.Cb.Visibility = if ($hit) { 'Visible' } else { 'Collapsed' }
-            if ($hit) { $seen[$row.Expander] = $true }
-        }
-        foreach ($row in $Rows[$kind]) {
-            $row.Expander.Visibility = if ($seen[$row.Expander]) { 'Visible' } else { 'Collapsed' }
-            if ($needle -and $seen[$row.Expander]) { $row.Expander.IsExpanded = $true }
-        }
-    }
 }
 
 # --- updates -----------------------------------------------------------------
 
 function Set-AvailableUpdates {
-    <#  $Rows = winget id -> update, from the query. #>
+    <#  $Found = winget id -> update, from the query. #>
     param([hashtable] $Found)
     foreach ($row in $Rows['apps']) {
         $app = $row.Cb.Tag
         $id = Get-AppWingetId $app
         if ($id -and $Found[$id]) { $app['update'] = $Found[$id] } else { $app.Remove('update') }
-        Set-RowMarker $row
     }
+    Update-AppList
 }
 
 function Step-UpdateQuery {
@@ -238,7 +72,8 @@ function Step-UpdateQuery {
         $state = $Ui.Query.State
         $Ui.Query.Shell.Dispose()
         $Ui.Query = $null
-        if ($state.Error) { Add-LogLine 'dim' "Update check failed: $($state.Error)"; return }
+        $Ui.UpdateFailed = [bool]$state.Error
+        if ($state.Error) { Add-LogLine 'dim' "Update check failed: $($state.Error)"; Update-EmptyTexts; return }
         $ids = @($Rows['apps'] | ForEach-Object { Get-AppWingetId $_.Cb.Tag } | Where-Object { $_ })
         $found = ConvertFrom-WingetUpgrade -Text $state.Text -Ids $ids
         Set-AvailableUpdates $found
@@ -248,11 +83,15 @@ function Step-UpdateQuery {
     if ($Ui.QueryDue -and -not $Ui.Running -and -not $Sync.StoppedQueries) {
         $Ui.QueryDue = $false
         $Ui.Query = Start-UpdateQuery
+        Update-EmptyTexts
     }
 }
 
 function Stop-GuiQuery {
-    # A stopped query is due again, once nothing else runs.
+    # Everything asked in the background. A stopped query is due again, once
+    # nothing else runs.
+    Stop-VersionQuery
+    Stop-TweakQuery
     if (-not $Ui.Query) { return }
     Stop-UpdateQuery $Ui.Query
     $Ui.Query = $null
@@ -261,48 +100,34 @@ function Stop-GuiQuery {
 
 function Register-QueryShutdown {
     param($Window)
-    $Window.Add_Closing({ Stop-GuiQuery; $Ui.QueryDue = $false })
+    $Window.Add_Closing({ Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.DetailId = $null })
 }
 
 function Start-GuiPlan {
-    <#  Every run of the window starts here: the query never runs beside a plan.
+    <#  Every run of the window starts here: the queries never run beside a plan.
         -Apps are the apps the run is about, their update markers go stale. #>
     param([hashtable] $Parameters, [object[]] $Apps, [bool] $Reinstall)
     Stop-GuiQuery
     $Toolbox.Reinstall = $Reinstall
     if (-not (Start-ToolboxPlan @Parameters)) { return }
     Set-Busy $true
+    # What the run changes is read again once it is over.
+    $changed = @($Parameters.Plan | Where-Object { $_.Kind -in 'tweak', 'untweak' } | ForEach-Object { [string]$_.Item.id })
+    $all = $Parameters.ContainsKey('Restore') -or $Parameters.ContainsKey('Retry')
+    if ($changed -or $all) {
+        $Ui.TweaksDue = $true
+        if ($Ui.TweakStates) {
+            if ($all) { $Ui.TweakStates = @{} } else { foreach ($id in $changed) { $Ui.TweakStates.Remove($id) } }
+            Update-TweakList
+        }
+    }
     if (-not $Apps) { return }
     $Ui.QueryDue = $true
     $ids = @($Apps | ForEach-Object { $_.id })
     foreach ($row in $Rows['apps']) {
-        if ($ids -contains $row.Cb.Tag.id) { $row.Cb.Tag.Remove('update'); Set-RowMarker $row }
+        if ($ids -contains $row.Id) { $row.Cb.Tag.Remove('update') }
     }
-}
-
-function Start-UpdateSelection {
-    $ticked = @(Get-Checked 'apps')
-    if (-not $ticked) { Add-LogLine 'warn' 'Nothing selected.'; return }
-    $known = @($ticked | Where-Object { $_['update'] })
-    $rest = @($ticked | Where-Object { -not $_['update'] } | ForEach-Object { $_.name })
-    if ($rest) { Add-LogLine 'dim' "Left out, no known update: $($rest -join ', ')" }
-    if (-not $known) {
-        $why = if ($Ui.Query -or $Ui.QueryDue) { ' The update check is still running.' }
-        Add-LogLine 'warn' "No ticked app has a known update.$why"
-        return
-    }
-    $plan = @($known | ForEach-Object { @{ Kind = 'update'; Item = $_ } })
-    Start-GuiPlan -Parameters @{ Plan = $plan } -Apps $known
-}
-
-function Select-Updates {
-    $n = 0
-    foreach ($row in $Rows['apps']) {
-        $row.Cb.IsChecked = [bool]$row.Cb.Tag['update']
-        if ($row.Cb.IsChecked) { $n++ }
-    }
-    Update-Counts
-    Add-LogLine 'info' "$n app(s) with an update ticked."
+    Update-AppList
 }
 
 # --- own lists ---------------------------------------------------------------
@@ -333,9 +158,8 @@ function Import-Selection {
     try { $list = Read-ListFile -Path $Path -Catalog $Toolbox.Manifest }
     catch { Add-LogLine 'err' "Import failed: $($_.Exception.Message)"; return }
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        foreach ($row in $Rows[$kind]) { $row.Cb.IsChecked = $list[$kind] -contains $row.Cb.Tag.id }
+        Set-Ticks $Rows[$kind] { param($row) $list[$kind] -contains $row.Id }
     }
-    Update-Counts
     if ($list.Unknown) { Add-LogLine 'warn' "Not in this catalog, skipped: $($list.Unknown -join ', ')" }
     Add-LogLine 'info' "List '$($list.Name)' ticked: $($list.apps.Count) apps, $($list.tweaks.Count) tweaks, $($list.scripts.Count) scripts. Nothing was installed."
 }
@@ -582,10 +406,11 @@ function Start-HistoryRestore {
 function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
-    foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnTweakApply', 'BtnTweakUndo', 'BtnRunScripts', 'BtnApplyPreset',
-                      'BtnRestore', 'BtnHistoryRefresh', 'BtnUpdate', 'BtnSelectUpdates', 'BtnImport', 'BtnExport') {
+    foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnUpdate', 'BtnUpdateAll', 'BtnTweakApply', 'BtnTweakUndo',
+                      'BtnRunScripts', 'BtnLists', 'BtnRestore', 'BtnHistoryRefresh') {
         $Ui[$name].IsEnabled = -not $Busy
     }
+    Update-Detail
     Update-RetryButton
     $Ui.BtnCancel.IsEnabled = $Busy
     if ($Busy) { Set-LogPanel $true }
@@ -597,16 +422,6 @@ function Set-StatusBar {
     param([string] $Status)
     $Ui.Status = $Status
     $Ui.StatusText.Text = Convert-StatusText $Status
-}
-
-function Start-Selection {
-    <#  Turns the checked boxes of one tab into a plan and hands it to the worker. #>
-    param([string] $Kind, [string] $Action)
-    $items = Get-Checked $Kind
-    if (-not $items) { Add-LogLine 'warn' 'Nothing selected.'; return }
-    $plan = @($items | ForEach-Object { @{ Kind = $Action; Item = $_ } })
-    Start-GuiPlan -Parameters @{ Plan = $plan } -Apps $(if ($Kind -eq 'apps') { $items }) `
-        -Reinstall ($Action -eq 'install' -and [bool]$Ui.Reinstall.IsChecked)
 }
 
 function New-ToolboxWindow {
@@ -631,47 +446,30 @@ function New-ToolboxWindow {
     Build-Panel -Kind 'apps'    -Items @($Toolbox.Manifest.apps)    -Panel $Ui.AppsPanel
     Build-Panel -Kind 'tweaks'  -Items @($Toolbox.Manifest.tweaks)  -Panel $Ui.TweaksPanel
     Build-Panel -Kind 'scripts' -Items @($Toolbox.Manifest.scripts) -Panel $Ui.ScriptsPanel
-    Update-PresetList
+    $Ui.SortBy = 'name'
+    $Ui.SortDown = $false
+    $Ui.AppFilter = 'all'
+    $Ui.TweakFilter = 'all'
+    $Ui.Versions = @{}
+    $Ui.Page = 'apps'
+    $Ui.Narrow = $false
+    Update-CategoryList
+    Update-SortHeaders
 
     Register-ListEvents
+    Register-DetailEvents
+    Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
     Set-WindowPlacement
     Sync-SettingControls
     Update-WindowState
     Update-CatalogStatus
-    Update-Counts
+    Update-Filter
     Set-StatusBar ''
     Show-Page $Settings['start']
-    Update-PageHeader
     $Ui.Applying = $false
     $window
-}
-
-function Update-PresetList {
-    $index = $Ui.PresetCombo.SelectedIndex
-    $Ui.PresetCombo.Items.Clear()
-    foreach ($preset in @($Toolbox.Manifest.presets) | Where-Object { $_ }) {
-        $name = Get-ItemText $preset 'name'
-        if (-not $name) { $name = '' + (Get-ItemProp $preset 'id' '?') }
-        [void]$Ui.PresetCombo.Items.Add($name)
-    }
-    if ($Ui.PresetCombo.Items.Count) { $Ui.PresetCombo.SelectedIndex = [Math]::Max($index, 0) }
-}
-
-function Select-Preset {
-    $presets = @($Toolbox.Manifest.presets | Where-Object { $_ })
-    $index = $Ui.PresetCombo.SelectedIndex
-    if ($index -lt 0 -or $index -ge $presets.Count) { return }
-    $preset = $presets[$index]
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        $ids = @(Get-ItemProp $preset $kind @())
-        foreach ($row in $Rows[$kind]) {
-            if ($ids -contains (Get-ItemProp $row.Cb.Tag 'id' '')) { $row.Cb.IsChecked = $true }
-        }
-    }
-    Update-Counts
-    Add-LogLine 'info' "Preset '$(Get-ItemProp $preset 'name' (Get-ItemProp $preset 'id' '?'))' selected."
 }
 
 function Clear-Log {
@@ -679,28 +477,13 @@ function Clear-Log {
     $Ui.LogBox.Document.Blocks.Add((New-Object Windows.Documents.Paragraph))
 }
 
-function Register-ListEvents {
-    $Ui.SearchBox.Add_TextChanged({ Update-Filter })
-    $Ui.HideInstalled.Add_Click({ Update-Filter })
-    $Ui.BtnInstall.Add_Click({      Start-Selection 'apps'    'install'   })
-    $Ui.BtnUninstall.Add_Click({    Start-Selection 'apps'    'uninstall' })
-    $Ui.BtnTweakApply.Add_Click({   Start-Selection 'tweaks'  'tweak'     })
-    $Ui.BtnTweakUndo.Add_Click({    Start-Selection 'tweaks'  'untweak'   })
-    $Ui.BtnRunScripts.Add_Click({   Start-Selection 'scripts' 'script'    })
-    $Ui.BtnAppsNone.Add_Click({     Clear-Checked 'apps';    Update-Counts })
-    $Ui.BtnTweaksNone.Add_Click({   Clear-Checked 'tweaks';  Update-Counts })
-    $Ui.BtnScriptsNone.Add_Click({  Clear-Checked 'scripts'; Update-Counts })
-    $Ui.BtnCancel.Add_Click({       Stop-ToolboxPlan })
+function Register-GuiEvents {
+    $Ui.BtnCancel.Add_Click({         Stop-ToolboxPlan })
     $Ui.BtnRestore.Add_Click({        Start-HistoryRestore })
     $Ui.BtnHistoryRefresh.Add_Click({ Update-HistoryList })
-    $Ui.BtnUpdate.Add_Click({         Start-UpdateSelection })
-    $Ui.BtnSelectUpdates.Add_Click({  Select-Updates })
-    $Ui.BtnImport.Add_Click({         Start-ListImport })
-    $Ui.BtnExport.Add_Click({         Start-ListExport })
     $Ui.BtnRetry.Add_Click({          Start-HistoryRetry })
     $Ui.HistoryList.Add_SelectionChanged({ Update-RetryButton })
     $Ui.BtnClearLog.Add_Click({       Clear-Log })
-    $Ui.BtnApplyPreset.Add_Click({    Select-Preset })
 }
 
 function Show-Toolbox {
@@ -715,6 +498,7 @@ function Show-Toolbox {
     $timer = New-Object Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(150)
     $timer.Add_Tick({
+        if ($Ui.NeedsIcons) { $Ui.NeedsIcons = $false; Set-RowIcons }
         $line = ''
         while ($Sync.LogQueue.TryDequeue([ref]$line)) {
             $split = $line.IndexOf('|')
@@ -728,6 +512,8 @@ function Show-Toolbox {
             $Ui.RestartPending.Visibility = if (Test-RestartPending) { 'Visible' } else { 'Collapsed' }
         }
         Step-UpdateQuery
+        Step-TweakQuery
+        Step-VersionQuery
         Step-CatalogCheck
 
         if ($Ui.Running) {
@@ -746,8 +532,11 @@ function Show-Toolbox {
 
     Set-Busy $false
     Update-HistoryList
+    $Ui.NeedsIcons = $true
     $Ui.NeedsScan = $true
     $Ui.QueryDue = $true    # starts with the first tick, after the window is up
+    $Ui.TweaksDue = $true
+    Update-EmptyTexts       # "looking", not "up to date", until the first tick
     Add-LogLine 'step' "Toolbox v$($Toolbox.Version) ready. Catalog: $($Toolbox.BaseUrl)"
     Add-LogLine 'dim'  "Log file: $($Toolbox.LogFile)"
 

@@ -9,6 +9,17 @@ irm https://tools.romansafranko.com | iex
 That downloads one PowerShell file, relaunches itself elevated, pulls your
 catalog as JSON, and opens a GUI. Tick things, press a button, walk away.
 
+The window has one list per page. **Apps** has a table with filter chips (all,
+installed, not installed, favourites, preinstalled), a category, sortable columns
+and, per ticked app, only the actions that fit: install, update, uninstall.
+Clicking a name opens a panel with the same actions for that app, a favourite
+star, and where it comes from. **System tweaks** shows for every entry what it is
+set to now, its risk, whether it can be undone and whether a restart is needed;
+a row opens into the exact registry values, services, tasks and scripts.
+**Scripts** has the same rows. Nothing is ticked when the window opens, and
+**Presets and lists** on the Apps page ticks a preset or imports and exports a
+list.
+
 > **Always include `https://` in the one-liner.** PowerShell 5.1 -- the one on a
 > fresh Windows box -- is built on .NET's `HttpWebRequest`, which refuses to
 > follow a redirect that changes scheme. A bare `irm tools.example.com` resolves
@@ -467,10 +478,10 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 ## Updates
 
 The window asks `winget upgrade` in the background once it is up, and again after
-every run with apps. Apps with an update show `installed 26.03 -> 26.06` in
-amber. **Select updates** ticks exactly those, **Update selected** updates the
-ticked ones and names what it left out. A run stops the query first, and so does
-closing the window. The window never waits for that; the run itself starts
+every run with apps. Apps with an update show the new version in amber, and the
+**Updates** page lists only them; its number is on the sidebar. **Update all**
+updates them, or tick some and use **Update**. A run stops the query first, and
+so does closing the window. The window never waits for that; the run itself starts
 working only after the old `winget` is gone.
 
 ```powershell
@@ -485,7 +496,7 @@ ignored, with a message.
 * Only the `winget` step of an app counts. An app without one has no update
   information, and an update never falls back to Chocolatey, which would install
   a second copy.
-* winget is not installed just to look. Without it there are no amber markers.
+* winget is not installed just to look. Without it no updates are shown.
 * "No applicable update" counts as success.
 * An update is recorded with the versions before and after. It cannot be
   restored. Older Toolbox versions show such a history entry without its verb.
@@ -504,8 +515,8 @@ waiting for one. Toolbox never restarts the computer.
 
 ## Own lists
 
-**Export** saves what is ticked on all pages; with nothing ticked it offers the
-installed catalog apps. **Import** replaces the ticks and installs nothing.
+**Export** (under **Presets and lists**) saves what is ticked on all pages; with
+nothing ticked it offers the installed catalog apps. **Import** replaces the ticks and installs nothing.
 
 ```json
 { "schema": 1, "name": "Kitchen PC", "apps": ["firefox", "7zip"], "tweaks": [], "scripts": [] }
@@ -567,9 +578,9 @@ unknown ids, self references and cycles.
 
 ### Already-installed detection
 
-The Apps page marks what you already have — a green `installed 1.134.0` beside
-the name — and a **Hide installed** toggle above the list filters them out. The
-headless listing marks them with `*`.
+The Apps page shows the installed version and the state of every app, and the
+**Installed** and **Not installed** chips filter by it. The headless listing
+marks installed apps with `*`.
 
 It is one pass over Add/Remove Programs (both HKLM hives plus HKCU) taken after
 the window is up, so startup stays instant, and repeated after every install so

@@ -527,7 +527,9 @@ function New-TestWindow {
     Read-Settings
     $Settings['language'] = 'en'
     $Settings['theme'] = 'dark'
-    New-ToolboxWindow
+    $window = New-ToolboxWindow
+    Set-RowIcons   # Show-Toolbox does it once the window is up
+    $window
 }
 
 function Save-WindowImage {
@@ -558,6 +560,11 @@ function Save-WindowImage {
     try { $png.Save($stream) } finally { $stream.Dispose() }
 }
 
+function Invoke-Click {
+    param($Button)
+    $Button.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+}
+
 function Get-LogText {
     (New-Object Windows.Documents.TextRange($Ui.LogBox.Document.ContentStart, $Ui.LogBox.Document.ContentEnd)).Text
 }
@@ -585,15 +592,17 @@ Check 'apps: the update query marks apps, and a failure is one dim line' {
     Step-UpdateQuery
     Wait-For { $Ui.Query.Handle.IsCompleted }
     Step-UpdateQuery
-    $marker = $Rows['apps'][0].Marker
-    if ($marker.Text -ne "installed 1.0  $([char]0x2192)  1.5" -or $Rows['apps'][1].Marker.Visibility -ne 'Collapsed') { throw "marker: $($marker.Text) / $(Get-LogText)" }
+    $row = $Rows['apps'][0]
+    $seen = { '{0}|{1}|{2}' -f $row.Version.Text, $row.Available.Text, $row.State.Text }
+    if ((& $seen) -ne '1.0|1.5|New version' -or $Rows['apps'][1].Available.Text -ne [string][char]0x2014 -or
+        $Ui.NavUpdatesBadge.Text -ne '1') { throw "row: $(& $seen) / $(Get-LogText)" }
 
     $mock.args = '-NoProfile -Command exit 9'
     $Ui.QueryDue = $true
     Step-UpdateQuery
     Wait-For { $Ui.Query.Handle.IsCompleted }
     Step-UpdateQuery
-    (Get-LogText) -match 'Update check failed: winget failed \(exit 9\)' -and $marker.Visibility -eq 'Visible' -and -not $Ui.Query
+    (Get-LogText) -match 'Update check failed: winget failed \(exit 9\)' -and (& $seen) -eq '1.0|1.5|New version' -and -not $Ui.Query
 }
 
 Check 'apps: a plan and closing the window stop the query and its process' {
@@ -758,11 +767,14 @@ Check 'apps: window buttons select updates, import, export and offer retry' {
     function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
 
     Set-AvailableUpdates @{ 'Test.b' = @{ Current = '1'; Available = '2' } }
-    Select-Updates
-    if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'b') { throw 'Select updates' }
+    Show-Page 'updates'
+    Invoke-Click $Ui.BtnUpdateAll
+    if ($mock.plan -ne 'update:b') { throw "update all: $($mock.plan)" }
+    Show-Page 'apps'
     $Rows['apps'][0].Cb.IsChecked = $true
-    Start-UpdateSelection
-    if ($mock.plan -ne 'update:b' -or (Get-LogText) -notmatch 'Left out, no known update: A') { throw "update: $($mock.plan)" }
+    $Rows['apps'][1].Cb.IsChecked = $true
+    Invoke-Click $Ui.BtnUpdate
+    if ($mock.plan -ne 'update:b' -or $Ui.BtnUpdate.Content -ne 'Update 1') { throw "update: $($mock.plan)" }
 
     $list = Get-ExportSelection
     if ($list.FromInstalled -or ($list.apps -join ' ') -ne 'a b') { throw 'ticked export' }
@@ -775,11 +787,14 @@ Check 'apps: window buttons select updates, import, export and offer retry' {
     Import-Selection $file
     if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'c' -or (Get-LogText) -notmatch 'skipped: apps:nope') { throw 'import' }
 
-    $Ui.Reinstall.IsChecked = $true
     Start-Selection 'apps' 'install'
-    if (-not $mock.reinstall) { throw 'Reinstall is ignored' }
-    Start-Selection 'apps' 'uninstall'
-    if ($mock.reinstall) { throw 'Reinstall reached an uninstall' }
+    if ($mock.plan -ne 'install:c' -or $mock.reinstall) { throw "install: $($mock.plan)" }
+    Open-Detail 'a'
+    Invoke-DetailCommand 'reinstall'
+    if ($mock.plan -ne 'install:a' -or -not $mock.reinstall) { throw 'Reinstall is ignored' }
+    Invoke-DetailCommand 'uninstall'
+    if ($mock.plan -ne 'uninstall:a' -or $mock.reinstall) { throw 'Reinstall reached an uninstall' }
+    Close-Detail
 
     $ok = New-Operation -Kind 'run' -Title 'Fine' -Plan @(Step-Of 'install' $a)
     $ok.status = 'done'; $ok.actions[0].status = 'ok'; Save-Operation $ok
@@ -803,8 +818,7 @@ Check 'apps: window renders at both sizes' {
     $window = New-TestWindow
     Set-AvailableUpdates @{ 'Mozilla.Firefox' = @{ Current = '155.0'; Available = '156.0.1' }; 'Git.Git' = @{ Current = '2.54.0'; Available = '2.56.1.2' } }
     $Ui.RestartPending.Visibility = 'Visible'
-    $Rows['apps'][1].Cb.IsChecked = $true
-    Update-Counts
+    foreach ($row in $Rows['apps']) { $row.Cb.IsChecked = $row.Id -in 'git', 'vlc' }
     Add-LogLine 'step' 'Toolbox v1.4.0 ready.'
     Add-LogLine 'dim' 'Update check: 2 catalog app(s) have an update.'
 
@@ -830,13 +844,13 @@ Check 'apps: window renders at both sizes' {
         # Every control of the toolbar, the button row and the frame is inside the window.
         $Ui.Tabs.SelectedIndex = 0
         Save-WindowImage $window $size[0] $size[1] (Join-Path $Toolbox.DataDir 'probe.png')
-        foreach ($name in 'BtnImport', 'BtnExport', 'HideInstalled', 'SearchBox', 'RestartPending', 'BtnUpdate',
-                          'BtnSelectUpdates', 'BtnAppsNone', 'Reinstall', 'BtnInstall') {
+        foreach ($name in 'BtnLists', 'CategoryBox', 'SearchBox', 'RestartPending', 'BtnInstall', 'BtnUpdate',
+                          'BtnUninstall', 'BtnAppsNone') {
             $element = $Ui[$name]
             $box = $element.TransformToAncestor($window.Content).TransformBounds(
                 (New-Object Windows.Rect($element.RenderSize)))
             if ($box.Width -le 0 -or $box.Right -gt $size[0] -or $box.Bottom -gt $size[1]) { throw "$name is cut off at $($size[0])x$($size[1]): $box" }
-            if ($name -like 'Btn*' -or $name -eq 'Reinstall') {
+            if ($name -like 'Btn*') {
                 $limit = $Ui.Tabs.TransformToAncestor($window.Content).Transform((New-Object Windows.Point($Ui.Tabs.ActualWidth, 0))).X
                 if ($box.Right -gt $limit) { throw "$name leaves its column: $box" }
             }

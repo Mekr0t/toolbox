@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window', 'window-lists')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window') {
+        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'texts', 'window', 'window-lists') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -151,6 +151,7 @@ Check 'search filter runs' {
     $Ui['SearchBox']  = $script:window.FindName('SearchBox')
     $Ui['SearchHint'] = $script:window.FindName('SearchHint')
     $Ui['AppsCount']  = $script:window.FindName('AppsCount')
+    $Ui['AppFilter']  = 'all'
     $Ui.SearchBox.Text = 'firefox'
     Update-Filter
     $visible = @($Rows['apps'] | Where-Object { $_.Cb.Visibility -eq 'Visible' })
@@ -481,6 +482,8 @@ $CheckGroup = 'texts'
 . (Join-Path $PSScriptRoot 'text-tests.ps1')
 $CheckGroup = 'window'
 . (Join-Path $PSScriptRoot 'window-tests.ps1')
+$CheckGroup = 'window-lists'
+. (Join-Path $PSScriptRoot 'window-list-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red

@@ -25,11 +25,6 @@ function Select-Item {
     if ($Combo.SelectedItem.Tag -ne $Tag) { throw "no item $Tag" }
 }
 
-function Invoke-Click {
-    param($Button)
-    $Button.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
-}
-
 function Read-SavedSettings {
     $now = $Settings.Clone()
     Read-Settings
@@ -41,13 +36,13 @@ function Read-SavedSettings {
 Check 'window: the sidebar shows the right page and marks it' {
     $Toolbox = New-ShownWindow
     $window = New-TestWindow
-    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings'
-    foreach ($index in 4, 2, 0, 3, 1) {
+    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings', 'Updates'
+    foreach ($index in 4, 2, 0, 5, 3, 1) {
         $Ui[(Get-NavName $PageNames[$index])].IsChecked = $true
         $marked = @($PageNames | Where-Object { $Ui[(Get-NavName $_)].IsChecked })
         if ($Ui.Tabs.SelectedIndex -ne $index -or $marked.Count -ne 1) { throw "nav $index : $($Ui.Tabs.SelectedIndex) $marked" }
         if ($Ui.PageTitle.Text -ne $titles[$index]) { throw "title $($Ui.PageTitle.Text)" }
-        if (($Ui.SearchArea.Visibility -eq 'Visible') -ne ($index -lt 3)) { throw "search on page $index" }
+        if (($Ui.SearchArea.Visibility -eq 'Visible') -ne ($index -in 0, 1, 2, 5)) { throw "search on page $index" }
     }
     $Ui.Tabs.SelectedIndex = 3
     if (-not $Ui.NavHistory.IsChecked -or $Ui.PageSub.Text -ne 'What Toolbox did on this PC') { throw 'the sidebar did not follow the page' }
@@ -88,7 +83,7 @@ Check 'window: both themes colour page, text, markers and old log lines, live' {
     $window = New-TestWindow
     Add-LogLine 'warn' 'written before the switch'
     Set-AvailableUpdates @{ 'Git.Git' = @{ Current = '1'; Available = '2' } }
-    $marker = @($Rows['apps'] | Where-Object { $_.Cb.Tag.id -eq 'git' })[0].Marker
+    $marker = @($Rows['apps'] | Where-Object { $_.Id -eq 'git' })[0].State
     $run = @($Ui.LogBox.Document.Blocks.FirstBlock.Inlines)[0]
     foreach ($theme in 'light', 'dark', 'light') {
         Select-Item $Ui.SetTheme $theme
@@ -119,12 +114,13 @@ Check 'window: English and Slovak switch live and keep ticks and selection' {
     $row = @($Rows['apps'] | Where-Object { $_.Cb.Tag.id -eq 'git' })[0]
     $row.Cb.IsChecked = $true
     $git.installed = $true; $git.installedVersion = '2.5'
-    Set-RowMarker $row
+    Update-AppList
+    $heading = $Rows['tweaks'][0].Group.Head.Children[1]
     Add-LogLine 'info' 'Preset selected.'
 
     $read = {
-        @($Ui.NavTweaksText.Text, $Ui.BtnInstall.Content, $Ui.HideInstalled.Content, $Ui.BtnImport.ToolTip,
-          $Ui.AppsCount.Text, $Ui.PageTitle.Text, $row.Desc.Text, $row.Marker.Text, $row.Expander.Header,
+        @($Ui.NavTweaksText.Text, $Ui.BtnUninstall.Content, $Ui.BtnLists.Content, $Ui.ChipInstalled.Content,
+          $Ui.AppsCount.Text, $Ui.PageTitle.Text, $row.Desc.Text, $row.State.Text, $heading.Text,
           $Ui.HistoryList.Items[0].Content.Children[2].Header, $Ui.StatusText.Text, $Ui.SetTheme.Items[1].Content,
           (Get-RestoreSummary (Read-Operation $op.id)).Text, [Windows.Automation.AutomationProperties]::GetName($Ui.SetCompact))
     }
@@ -206,7 +202,7 @@ Check 'window: settings save and apply at once' {
     $window = New-TestWindow
     Select-Item $Ui.SetStart 'history'
     if ((Read-SavedSettings).start -ne 'history') { throw 'start screen' }
-    $desc = $Rows['apps'][0].Desc
+    $desc = @($Rows['apps'] | Where-Object { $_.Desc.Text })[0].Desc
     $Ui.SetCompact.IsChecked = $true
     if ($desc.Visibility -ne 'Collapsed' -or -not (Read-SavedSettings).compact) { throw 'compact' }
     $Ui.SetCompact.IsChecked = $false
@@ -306,7 +302,9 @@ function Find-LayoutProblems {
     $all = New-Object Collections.ArrayList
     $problems = @()
     $stack = New-Object Collections.Stack
-    $stack.Push(@{ Node = $root; Inside = $false })
+    $stack.Push(@{ Node = $root; Inside = $false; Over = $false })
+    # In a narrow window the detail panel lies over the list on purpose.
+    $overlay = if ($Ui.Narrow -and $Ui.DetailId) { $Ui.DetailPane }
     while ($stack.Count) {
         $item = $stack.Pop()
         $node = $item.Node
@@ -334,16 +332,18 @@ function Find-LayoutProblems {
             if (-not $seen.IsEmpty -and $seen.Height -gt 1) {
                 if ($seen.Left -lt -1 -or $seen.Top -lt -1 -or $seen.Right -gt $root.ActualWidth + 1 -or
                     $seen.Bottom -gt $root.ActualHeight + 1) { $problems += "$name is outside the window" }
-                if (-not $item.Inside -and $node.Name -ne 'SearchHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
+                if (-not $item.Inside -and $node.Name -ne 'SearchHint') { [void]$all.Add(@{ Name = $name; Box = $seen; Over = $item.Over }) }
             }
         }
         $inside = $item.Inside -or $control
+        $over = $item.Over -or ($overlay -and $node -eq $overlay)
         for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node); $i++) {
-            $stack.Push(@{ Node = [Windows.Media.VisualTreeHelper]::GetChild($node, $i); Inside = $inside })
+            $stack.Push(@{ Node = [Windows.Media.VisualTreeHelper]::GetChild($node, $i); Inside = $inside; Over = $over })
         }
     }
     for ($i = 0; $i -lt $all.Count; $i++) {
         for ($j = $i + 1; $j -lt $all.Count; $j++) {
+            if ($all[$i].Over -ne $all[$j].Over) { continue }
             $both = [Windows.Rect]::Intersect($all[$i].Box, $all[$j].Box)
             if (-not $both.IsEmpty -and $both.Width -gt 1.5 -and $both.Height -gt 1.5) { $problems += "$($all[$i].Name) overlaps $($all[$j].Name)" }
         }
@@ -364,12 +364,12 @@ Check 'window: screen readers reach the content of every page' {
     $window = New-TestWindow
     $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
     $page = 0
-    foreach ($wanted in 'BtnInstall', 'BtnTweakApply', 'BtnRunScripts', 'BtnRestore', 'SetLanguage') {
+    foreach ($wanted in 'BtnLists', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'BtnLists') {
         $Ui.Tabs.SelectedIndex = $page++
         Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
         if (@(Find-AutomationIds $peer) -notcontains $wanted) { throw "$wanted cannot be reached" }
     }
-    $row = @($Rows['apps'] | Where-Object { $_.Cb.Tag.id -eq 'git' })[0]
+    $row = @($Rows['apps'] | Where-Object { $_.Id -eq 'git' })[0]
     [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($row.Cb).GetName() -eq 'Git'
 }
 
@@ -384,10 +384,16 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
     foreach ($app in $Toolbox.Manifest.apps) { $app.installed = $app.id -in '7zip', 'git', 'brave', 'bitwarden'; $app.installedVersion = '26.03' }
     $window = New-TestWindow
     Set-AvailableUpdates @{ 'Mozilla.Firefox' = @{ Current = '155.0'; Available = '156.0.1' }; 'Git.Git' = @{ Current = '2.54.0'; Available = '2.56.1.2' } }
+    $Ui.TweakStates = @{}
+    $n = 0
+    foreach ($tweak in $Toolbox.Manifest.tweaks) { $Ui.TweakStates[$tweak.id] = @('on', 'off', 'partly', $null)[$n++ % 4] }
+    Update-TweakList
     Update-PageHeader
     $Ui.RestartPending.Visibility = 'Visible'
     $Rows['apps'][1].Cb.IsChecked = $true
     $Rows['tweaks'][0].Cb.IsChecked = $true
+    $Rows['tweaks'][0].Toggle.IsChecked = $true
+    $Rows['scripts'][0].Toggle.IsChecked = $true
     Add-LogLine 'step' 'Toolbox v1.4.0 ready. Catalog: https://tools.example.com'
     Add-LogLine 'ok'   '  installed'
     Add-LogLine 'warn' 'Nothing selected.'
@@ -419,10 +425,12 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
         foreach ($theme in 'dark', 'light') {
             Set-WindowTheme $theme
             foreach ($size in @(960, 640), @(1280, 800)) {
-                foreach ($view in 'apps', 'tweaks', 'scripts', 'history', 'settings', 'log') {
-                    Show-Page $(if ($view -eq 'log') { 'apps' } else { $view })
+                foreach ($view in 'apps', 'detail', 'updates', 'updates-detail', 'tweaks', 'scripts', 'history', 'settings', 'log') {
+                    Close-Detail
+                    Show-Page $(if ($view -in 'log', 'detail') { 'apps' } else { $view -replace '-detail$' })
                     Set-LogPanel ($view -eq 'log')
                     Update-Navigation -Width $size[0]
+                    if ($view -match 'detail') { Open-Detail 'git' }
                     $path = Join-Path $shots ('window-{0}-{1}-{2}-{3}x{4}.png' -f $view, $language, $theme, $size[0], $size[1])
                     Save-WindowImage $window $size[0] $size[1] $path
                     if ((Get-Item -LiteralPath $path).Length -lt 10000) { throw "empty image $path" }
