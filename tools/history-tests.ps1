@@ -9,6 +9,7 @@ function New-Sandbox {
     $copy.DataDir = Join-Path $testDir ('h-' + [guid]::NewGuid().ToString('N'))
     $copy.BackupDir = Join-Path $copy.DataDir 'backups'
     $copy.HistoryDir = Join-Path $copy.DataDir 'history'
+    $copy.SettingsFile = Join-Path $copy.DataDir 'settings.json'
     $copy.DryRun = $false
     New-Item -ItemType Directory -Path $copy.BackupDir, $copy.HistoryDir -Force | Out-Null
     $copy

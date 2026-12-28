@@ -321,25 +321,26 @@ function Get-RestorePlan {
         if ($action.restored -or $action.status -in 'pending', 'skipped') { continue }
         $name = Get-ItemProp $action.item 'name' (Get-ItemProp $action.item 'id' '?')
         switch ($action.kind) {
-            'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored" } }
-            'update' { $notes += @{ Level = 'dim'; Text = "$name : an update cannot be restored" } }
+            'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored"; Reason = 'script'; Name = $name } }
+            'update' { $notes += @{ Level = 'dim'; Text = "$name : an update cannot be restored"; Reason = 'update'; Name = $name } }
             { $_ -in 'install', 'uninstall' } {
                 if ($action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $action.item)) {
-                    $notes += @{ Level = 'warn'; Text = "$name : reinstall it from the Microsoft Store" }
+                    $notes += @{ Level = 'warn'; Text = "$name : reinstall it from the Microsoft Store"; Reason = 'store'; Name = $name }
                 } elseif (-not $Apps) {
-                    $notes += @{ Level = 'dim'; Text = "$name : app left as it is" }
+                    $notes += @{ Level = 'dim'; Text = "$name : app left as it is"; Reason = 'left'; Name = $name }
                 } elseif (Test-ActionRestorable $action) {
                     $reverse = if ($action.kind -eq 'install') { 'uninstall' } else { 'install' }
                     $steps += @{ Kind = $reverse; Item = $action.item; Index = $i }
                 } else {
                     $why = if ($action.kind -eq 'install') { 'it is not certain that this run added it' }
                            else { 'it was not detected before the run, or is still present' }
-                    $notes += @{ Level = 'warn'; Text = "$name : app skipped, $why" }
+                    $reason = if ($action.kind -eq 'install') { 'unsure' } else { 'present' }
+                    $notes += @{ Level = 'warn'; Text = "$name : app skipped, $why"; Reason = $reason; Name = $name }
                 }
             }
             default {
                 if (Test-ActionRestorable $action) { $steps += @{ Kind = 'revert'; Item = $action.item; Index = $i } }
-                else { $notes += @{ Level = 'dim'; Text = "$name : it changed nothing" } }
+                else { $notes += @{ Level = 'dim'; Text = "$name : it changed nothing"; Reason = 'nothing'; Name = $name } }
             }
         }
     }
@@ -508,30 +509,52 @@ function Get-OperationTime {
     } catch { '?' }
 }
 
+function Get-RestoreNoteText {
+    # The note of Get-RestorePlan in the language of the window.
+    param([hashtable] $Note)
+    $name = $Note.Name
+    switch ($Note.Reason) {
+        'script'  { Get-Text '{0}: a script cannot be restored' $name }
+        'update'  { Get-Text '{0}: an update cannot be restored' $name }
+        'store'   { Get-Text '{0}: reinstall it from the Microsoft Store' $name }
+        'left'    { Get-Text '{0}: app left as it is' $name }
+        'unsure'  { Get-Text '{0}: app skipped, it is not certain that this run added it' $name }
+        'present' { Get-Text '{0}: app skipped, it was not detected before the run, or is still present' $name }
+        'nothing' { Get-Text '{0}: it changed nothing' $name }
+        default   { $Note.Text }
+    }
+}
+
 function Get-RestoreSummary {
     <#  Text and buttons of the confirmation box, testable without showing it. #>
     param([hashtable] $Operation, [int] $MaxLines = 20)
     $plan = Get-RestorePlan $Operation $true
-    $verbs = @{ revert = 'Restore settings:'; uninstall = 'Uninstall app:'; install = 'Reinstall app:' }
-    $lines = @($plan.Steps | ForEach-Object { '{0} {1}' -f $verbs[$_.Kind], (Get-ItemProp $_.Item 'name' '?') })
+    $lines = @($plan.Steps | ForEach-Object {
+        $name = Get-ItemProp $_.Item 'name' '?'
+        switch ($_.Kind) {
+            'revert'    { Get-Text 'Restore settings: {0}' $name }
+            'uninstall' { Get-Text 'Uninstall app: {0}' $name }
+            'install'   { Get-Text 'Reinstall app: {0}' $name }
+        }
+    })
     $hasApps = [bool]($plan.Steps | Where-Object { $_.Kind -ne 'revert' })
-    $lines += @($plan.Notes | ForEach-Object { $_.Text })
+    $lines += @($plan.Notes | ForEach-Object { Get-RestoreNoteText $_ })
     if ($lines.Count -gt $MaxLines) {
         $more = $lines.Count - $MaxLines
-        $lines = @($lines[0..($MaxLines - 1)]) + "... and $more more"
+        $lines = @($lines[0..($MaxLines - 1)]) + (Get-Text '... and {0} more' $more)
     }
 
     $text = "$($Operation.title)`n$(Get-OperationTime $Operation)`n`n"
     $default = 'OK'
     if (-not $plan.Steps.Count) {
-        $text += (@('Nothing left to restore.') + $lines) -join "`n"
+        $text += (@(Get-Text 'Nothing left to restore.') + $lines) -join "`n"
         $buttons = 'OK'
     } elseif ($hasApps) {
-        $text += ($lines -join "`n") + "`n`nYes = settings and apps`nNo = settings only, apps stay as they are"
+        $text += ($lines -join "`n") + "`n`n" + (Get-Text "Yes = settings and apps`nNo = settings only, apps stay as they are")
         $buttons = 'YesNoCancel'
         $default = 'No'   # pressing Enter must never uninstall apps
     } else {
-        $text += ($lines -join "`n") + "`n`nRestore these settings?"
+        $text += ($lines -join "`n") + "`n`n" + (Get-Text 'Restore these settings?')
         $buttons = 'OKCancel'
     }
     @{ Text = $text; Buttons = $buttons; Default = $default; HasApps = $hasApps; Count = $plan.Steps.Count }

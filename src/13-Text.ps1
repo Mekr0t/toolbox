@@ -33,7 +33,8 @@ function Get-Text {
     param([string] $Key, [Parameter(ValueFromRemainingArguments)][object[]] $Values)
     $found = $TextState.Table[$Key]
     if ($found -isnot [string] -or -not $found) { $found = $Key }
-    if ($Values) { $found -f $Values } else { $found }
+    # A single 0 or empty value is a value too.
+    if ($null -ne $Values) { $found -f $Values } else { $found }
 }
 
 function Get-PluralText {
