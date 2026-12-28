@@ -8,26 +8,33 @@
 
 function Find-WindowTexts {
     # -> @{ Element; Property; Key } for every fixed text under $Node.
+    # One loop instead of a call per element: it runs while the window opens.
     param($Node)
-    if ($Node -isnot [Windows.DependencyObject]) { return }
-    if ($Node -is [Windows.FrameworkElement]) {
-        if ($Node.Uid -ne 'fixed') {
-            $found = @{}
-            if ($Node -is [Windows.Controls.TextBlock]) { $found.Text = $Node.Text }
-            if ($Node -is [Windows.Controls.ContentControl]) { $found.Content = $Node.Content }
-            if ($Node -is [Windows.Controls.HeaderedContentControl] -or $Node -is [Windows.Controls.HeaderedItemsControl]) {
-                $found.Header = $Node.Header
+    $todo = [Collections.Stack]::new()
+    $todo.Push($Node)
+    while ($todo.Count) {
+        $element = $todo.Pop()
+        if ($element -isnot [Windows.DependencyObject]) { continue }
+        if ($element -is [Windows.FrameworkElement]) {
+            if ($element.Uid -ne 'fixed') {
+                $values = @(
+                    if ($element -is [Windows.Controls.TextBlock]) { 'Text'; $element.Text }
+                    if ($element -is [Windows.Controls.ContentControl]) { 'Content'; $element.Content }
+                    if ($element -is [Windows.Controls.HeaderedContentControl] -or $element -is [Windows.Controls.HeaderedItemsControl]) {
+                        'Header'; $element.Header
+                    }
+                    'ToolTip'; $element.ToolTip
+                    'Name'; [Windows.Automation.AutomationProperties]::GetName($element)
+                )
+                for ($i = 0; $i -lt $values.Count; $i += 2) {
+                    $value = $values[$i + 1]
+                    if ($value -is [string] -and $value -match '[A-Za-z]') { @{ Element = $element; Property = $values[$i]; Key = $value } }
+                }
             }
-            $found.ToolTip = $Node.ToolTip
-            $found.Name = [Windows.Automation.AutomationProperties]::GetName($Node)
-            foreach ($property in $found.Keys) {
-                $value = $found[$property]
-                if ($value -is [string] -and $value -match '[A-Za-z]') { @{ Element = $Node; Property = $property; Key = $value } }
-            }
+            if ($element.ContextMenu) { $todo.Push($element.ContextMenu) }
         }
-        if ($Node.ContextMenu) { Find-WindowTexts $Node.ContextMenu }
+        foreach ($child in [Windows.LogicalTreeHelper]::GetChildren($element)) { $todo.Push($child) }
     }
-    foreach ($child in [Windows.LogicalTreeHelper]::GetChildren($Node)) { Find-WindowTexts $child }
 }
 
 function Set-WindowTexts {
@@ -59,8 +66,6 @@ function Set-WindowLanguage {
     }
     $Ui.Applying = $applying
     Update-ListTexts
-    Update-PresetList
-    Update-Counts
     Update-PageHeader
     Update-WindowState
     Update-CatalogStatus

@@ -1,0 +1,580 @@
+# The lists of the window: apps, updates, tweaks, scripts and the detail panel.
+# Part of smoke-test.ps1, group 'window-lists'; uses the helpers of app-tests.ps1
+# and window-tests.ps1. winget and the tweak detection are stand-ins.
+
+$TinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+
+function New-ListSandbox {
+    # A small catalog in which every state occurs.
+    $new = {
+        param($Id, $Name, $Category)
+        @{ id = $Id; name = $Name; category = $Category; description = "About $Name"
+           install = @(@{ type = 'winget'; id = "Test.$Id" }, @{ type = 'choco'; id = $Id }) }
+    }
+    $alpha = & $new 'alpha' 'Alpha' 'Utilities'
+    $alpha.installed = $true; $alpha.installedVersion = '1.9'; $alpha.link = 'https://example.com/alpha'
+    $beta = & $new 'beta' 'Beta' 'Media'
+    $beta.installed = $true; $beta.installedVersion = '1.10'
+    $gamma = & $new 'gamma' 'Gamma' 'Media'
+    $gamma.installed = $false; $gamma.requires = @('alpha')
+    $delta = @{ id = 'delta'; name = 'Delta'; category = 'Debloat'; installed = $true; uninstall = @(@{ type = 'appx'; id = 'x' }) }
+    $echo = @{ id = 'echo'; name = 'Echo'; category = 'Debloat'; installed = $false; uninstall = @(@{ type = 'appx'; id = 'y' }) }
+
+    $tweak = {
+        param($Id, $Category, $Risk, $Restart)
+        @{ id = $Id; name = "Tweak $Id"; category = $Category; description = "Does $Id"; risk = $Risk; restart = $Restart
+           states = @{ off = 'Hidden'; on = 'Visible' }
+           registry = @(@{ path = "HKCU:\Software\ToolboxTest\$Id"; name = 'Value'; type = 'DWord'; value = 1 }) }
+    }
+    $copy = New-Sandbox
+    $texts = (Get-ToolboxManifest).texts
+    $copy.Manifest = @{
+        texts   = $texts
+        apps    = @($gamma, $alpha, $delta, $beta, $echo)
+        tweaks  = @((& $tweak 't1' 'Privacy' 'low' 'no'), (& $tweak 't2' 'Performance' 'advanced' 'signout'),
+                    (& $tweak 't3' 'Explorer' 'high' 'explorer'), (& $tweak 't4' 'Explorer' 'low' 'yes'))
+        scripts = @(@{ id = 's1'; name = 'Script one'; category = 'Backup'; description = 'First'; risk = 'low'; restart = 'no'
+                       reversible = 'unneeded'; run = 'payloads/one.ps1' },
+                    @{ id = 's2'; name = 'Script two'; category = 'Maintenance'; description = 'Second'; risk = 'high'; restart = 'yes'
+                       reversible = 'partly'; run = 'payloads/two.ps1' })
+        presets = @(@{ id = 'p'; name = 'My preset'; apps = @('alpha'); tweaks = @('t2'); scripts = @('s1') })
+        icons   = @{ alpha = $TinyPng; beta = 'not base64 !'
+                     gamma = [Convert]::ToBase64String([byte[]](0x89, 0x50, 0x4E, 0x47) + [byte[]](1..40 | ForEach-Object { 0 })) }
+    }
+    $copy.Manifest.tweaks[1].services = @(@{ name = 'FakeSvc'; startup = 'Disabled' })
+    $copy.Manifest.tweaks[1].tasks = @('\Fake\Task')
+    $copy.Manifest.tweaks[1].apply = 'payloads/apply.ps1'
+    $copy
+}
+
+function Get-ListRow {
+    param([string] $Id, [string] $Kind = 'apps')
+    @($Rows[$Kind] | Where-Object { $_.Id -eq $Id })[0]
+}
+
+function Get-ShownIds {
+    # The visible apps in the order on screen.
+    @(foreach ($child in $Ui.AppsPanel.Children) {
+        if ($child.Visibility -ne 'Visible') { continue }
+        ($Rows['apps'] | Where-Object { $_.Root -eq $child }).Id
+    }) -join ' '
+}
+
+function Get-ShownItems {
+    param([string] $Kind)
+    @($Rows[$Kind] | Where-Object { $_.Root.Visibility -eq 'Visible' } | ForEach-Object { $_.Id }) -join ' '
+}
+
+function Get-Buttons {
+    # The action buttons that are offered, as they read.
+    param([string[]] $Names = @('BtnInstall', 'BtnUpdate', 'BtnUninstall', 'BtnUpdateAll', 'BtnAppsNone'))
+    @($Names | Where-Object { $Ui[$_].Visibility -eq 'Visible' } | ForEach-Object { $Ui[$_].Content }) -join ', '
+}
+
+function Get-PanelTexts {
+    # Every text of the detail panel or of an opened row, in order.
+    param($Node)
+    if ($Node -is [Windows.Controls.TextBlock]) { $Node.Text; return }
+    if ($Node -is [Windows.Controls.TextBox]) { $Node.Text; return }
+    if ($Node -is [Windows.Controls.Button] -and $Node.Content -is [string]) { $Node.Content; return }
+    foreach ($child in [Windows.LogicalTreeHelper]::GetChildren($Node)) {
+        if ($child -is [Windows.DependencyObject]) { Get-PanelTexts $child }
+    }
+}
+
+function Get-DetailText { @(Get-PanelTexts $Ui.DetailPanel) -join '|' }
+
+function Get-DetailCommands {
+    @($Ui.DetailPanel.Children[1].Children | ForEach-Object { $_.Tag }) -join ' '
+}
+
+function New-ListWindow {
+    # -> the window with the stand-in for a run; $Mock.plan is what reached it.
+    $window = New-TestWindow
+    Set-AvailableUpdates @{ 'Test.beta' = @{ Current = '1.10'; Available = '2.0' } }
+    $window
+}
+
+Check 'window-lists: nothing is ticked at start, and the rows say what is so' {
+    $Toolbox = New-ListSandbox
+    $Toolbox.Manifest.apps[0].default = $true
+    $Toolbox.Manifest.tweaks[0].default = $true
+    $window = New-ListWindow
+    foreach ($kind in 'apps', 'tweaks', 'scripts') { if (Get-Checked $kind) { throw "ticked $kind" } }
+    $got = @($Rows['apps'] | ForEach-Object { '{0}:{1}/{2}/{3}' -f $_.Id, $_.Version.Text, $_.Available.Text, $_.State.Text }) -join ';'
+    $dash = [string][char]0x2014
+    $want = "alpha:1.9/$dash/Up to date;beta:1.10/2.0/New version;delta:$dash/$dash/Preinstalled;" +
+            "echo:$dash/$dash/Not on this PC;gamma:$dash/$dash/Not installed"
+    if ($got -ne $want) { throw $got }
+    (Get-ShownIds) -eq 'alpha beta gamma' -and $Ui.AppsCount.Text -eq 'Showing 3' -and (Get-Buttons) -eq ''
+}
+
+Check 'window-lists: chips, category and search combine' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $case = {
+        param($Chip, $Want)
+        $Ui[$Chip].IsChecked = $true
+        if ((Get-ShownIds) -ne $Want) { throw "$Chip : $(Get-ShownIds)" }
+    }
+    & $case 'ChipInstalled' 'alpha beta'
+    & $case 'ChipMissing' 'gamma'
+    & $case 'ChipFavourites' ''
+    if ($Ui.AppsEmpty.Visibility -ne 'Visible' -or $Ui.AppsEmpty.Text -ne 'Nothing matches the search or filter.') { throw 'no empty text' }
+    & $case 'ChipPreinstalled' 'delta echo'
+    if ($Ui.CategoryBox.IsEnabled) { throw 'a category cannot narrow the preinstalled ones' }
+    & $case 'ChipAll' 'alpha beta gamma'
+
+    if ((@($Ui.CategoryBox.Items | ForEach-Object { $_.Content }) -join ',') -ne 'All categories,Media,Utilities') { throw 'categories' }
+    $Ui.CategoryBox.SelectedIndex = 1
+    if ((Get-ShownIds) -ne 'beta gamma') { throw "category: $(Get-ShownIds)" }
+    & $case 'ChipInstalled' 'beta'
+    $Ui.SearchBox.Text = 'gamma'
+    if ((Get-ShownIds) -ne '') { throw "search and chip: $(Get-ShownIds)" }
+    & $case 'ChipAll' 'gamma'
+    $Ui.CategoryBox.SelectedIndex = 0
+    $Ui.SearchBox.Text = ''
+
+    # The chip of the ticked ones is there while something is ticked.
+    if ($Ui.ChipSelected.Visibility -ne 'Collapsed') { throw 'selected chip without ticks' }
+    (Get-ListRow 'gamma').Cb.IsChecked = $true
+    (Get-ListRow 'delta').Cb.IsChecked = $true
+    if ($Ui.ChipSelected.Visibility -ne 'Visible' -or $Ui.ChipSelected.Content -ne 'Selected 2') { throw 'selected chip' }
+    & $case 'ChipSelected' 'delta gamma'
+    (Get-ListRow 'delta').Cb.IsChecked = $false
+    if ((Get-ShownIds) -ne 'gamma') { throw "after an untick: $(Get-ShownIds)" }
+    Invoke-Click $Ui.BtnAppsNone
+    $Ui.ChipAll.IsChecked -and (Get-ShownIds) -eq 'alpha beta gamma'
+}
+
+Check 'window-lists: columns sort both ways, numbers as numbers' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $arrow = { $Ui.SortName.Content.Children[1].Visibility }
+    if ((& $arrow) -ne 'Visible') { throw 'no arrow at start' }
+    $case = {
+        param($Button, $Want, $Name)
+        Invoke-Click $Ui[$Button]
+        if ((Get-ShownIds) -ne $Want) { throw "$Button : $(Get-ShownIds)" }
+        $said = [Windows.Automation.AutomationProperties]::GetName($Ui[$Button])
+        if ($said -ne $Name) { throw "name: $said" }
+    }
+    & $case 'SortName' 'gamma beta alpha' 'App, sorted descending'
+    & $case 'SortName' 'alpha beta gamma' 'App, sorted ascending'
+    # 1.9 comes before 1.10; no version comes last.
+    & $case 'SortVersion' 'alpha beta gamma' 'Version, sorted ascending'
+    & $case 'SortVersion' 'gamma beta alpha' 'Version, sorted descending'
+    & $case 'SortAvailable' 'beta alpha gamma' 'Available, sorted ascending'
+    & $case 'SortState' 'beta alpha gamma' 'State, sorted ascending'
+    if ((& $arrow) -ne 'Hidden') { throw 'two arrows' }
+    # A new fact moves the row.
+    Set-AvailableUpdates @{ 'Test.alpha' = @{ Current = '1.9'; Available = '3' } }
+    if ((Get-ShownIds) -ne 'alpha beta gamma') { throw "after updates: $(Get-ShownIds)" }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-Click $Ui.SortName
+    $Ui.SearchBox.Text = 'a'
+    $Ui.SearchBox.Text = ''
+    $watch.ElapsedMilliseconds -lt 500
+}
+
+Check 'window-lists: only the actions that fit, for exactly those apps' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $mock = @{}
+    function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
+    $tick = { param($Ids) foreach ($row in $Rows['apps']) { $row.Cb.IsChecked = $Ids -contains $row.Id } }
+    $all = 'BtnInstall', 'BtnUpdate', 'BtnUninstall', 'BtnAppsNone'
+
+    & $tick 'gamma'
+    if ((Get-Buttons) -ne 'Install 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1:') { throw "gamma: $(Get-Buttons)" }
+    & $tick 'echo'
+    if ((Get-Buttons) -ne 'Clear selection') { throw "absent preinstalled: $(Get-Buttons)" }
+    & $tick 'delta'
+    if ((Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "present preinstalled: $(Get-Buttons)" }
+    & $tick 'alpha', 'beta', 'gamma', 'delta', 'echo'
+    if ((Get-Buttons) -ne 'Install 1, Update 1, Uninstall 3, Clear selection') { throw "all: $(Get-Buttons)" }
+    $want = @{ BtnInstall = 'install:gamma'; BtnUpdate = 'update:beta'; BtnUninstall = 'uninstall:alpha uninstall:beta uninstall:delta' }
+    foreach ($name in $want.Keys) {
+        Invoke-Click $Ui[$name]
+        if ($mock.plan -ne $want[$name] -or $mock.reinstall) { throw "$name : $($mock.plan)" }
+    }
+    # The box of the header ticks what is shown, and only that.
+    & $tick @()
+    $Ui.AppsAll.IsChecked = $true
+    if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'alpha beta gamma' -or -not $Ui.AppsAll.IsChecked) { throw 'tick all' }
+    $Ui.AppsAll.IsChecked = $false
+    -not (Get-Checked 'apps')
+}
+
+Check 'window-lists: the Updates page, its badge and what it says when empty' {
+    $Toolbox = New-ListSandbox
+    $window = New-TestWindow
+    $mock = @{}
+    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
+    if ($Ui.NavUpdatesBadge.Visibility -ne 'Collapsed') { throw 'badge without updates' }
+    Show-Page 'updates'
+    $Ui.QueryDue = $true; Update-Filter
+    if ($Ui.AppsEmpty.Text -ne 'Looking for updates') { throw "looking: $($Ui.AppsEmpty.Text)" }
+    $Ui.QueryDue = $false; Update-Filter
+    if ($Ui.AppsEmpty.Text -ne 'Everything is up to date') { throw "none: $($Ui.AppsEmpty.Text)" }
+    $Ui.UpdateFailed = $true; Update-Filter
+    if ($Ui.AppsEmpty.Text -ne 'Updates could not be checked') { throw 'a failed check claims all is well' }
+    $Ui.UpdateFailed = $false
+
+    # Ticked on the Apps page, and not shown here: nothing is offered for it.
+    (Get-ListRow 'alpha').Cb.IsChecked = $true
+    Set-AvailableUpdates @{ 'Test.beta' = @{ Current = '1.10'; Available = '2.0' } }
+    if ($Ui.NavUpdatesBadge.Text -ne '1' -or $Ui.NavUpdatesBadge.Visibility -ne 'Visible' -or
+        [Windows.Automation.AutomationProperties]::GetName($Ui.NavUpdates) -ne 'Updates, 1') { throw 'badge' }
+    if ($Ui.UpdatesTab.Content -ne $Ui.AppsView -or (Get-ShownIds) -ne 'beta' -or $Ui.AppChips.Visibility -eq 'Visible' -or
+        $Ui.AppsEmpty.Visibility -ne 'Collapsed') { throw "page: $(Get-ShownIds)" }
+    if ((Get-Buttons) -ne 'Update all (1), Clear selection') { throw "buttons: $(Get-Buttons)" }
+    Invoke-Click $Ui.BtnUpdateAll
+    if ($mock.plan -ne 'update:beta') { throw $mock.plan }
+    (Get-ListRow 'beta').Cb.IsChecked = $true
+    if ((Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection') { throw "ticked: $(Get-Buttons)" }
+    Show-Page 'apps'
+    $Ui.AppsTab.Content -eq $Ui.AppsView -and (Get-ShownIds) -eq 'alpha beta gamma' -and $Ui.AppChips.Visibility -eq 'Visible' -and
+        $Ui.ChipAll.IsChecked
+}
+
+Check 'window-lists: the detail panel shows the fields and actions of one app' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $mock = @{}
+    function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
+    function Start-VersionQuery { }
+    function Open-WebLink { param($Url) $mock.url = $Url }
+
+    Invoke-Click (Get-ListRow 'beta').Name
+    if ($Ui.DetailPane.Visibility -ne 'Visible' -or $Ui.SortAvailable.Visibility -ne 'Collapsed' -or
+        (Get-ListRow 'beta').Version.Text -ne "1.10 $([char]0x2192) 2.0") { throw 'the list did not make room' }
+    $text = Get-DetailText
+    foreach ($part in 'Beta|About Beta', 'Version|1.10', 'Available version|2.0', 'Source|winget: Test.beta',
+                      'Fallback source|choco: beta', 'Category|Media', 'Dependencies|None') {
+        if (-not $text.Contains($part)) { throw "beta lacks $part : $text" }
+    }
+    if ((Get-DetailCommands) -ne 'update reinstall uninstall' -or $text -match 'Web page') { throw "beta: $(Get-DetailCommands)" }
+    foreach ($case in @(@('update', 'update:beta', $false), @('reinstall', 'install:beta', $true), @('uninstall', 'uninstall:beta', $false))) {
+        Invoke-Click @($Ui.DetailPanel.Children[1].Children | Where-Object { $_.Tag -eq $case[0] })[0]
+        if ($mock.plan -ne $case[1] -or $mock.reinstall -ne $case[2]) { throw "$($case[0]): $($mock.plan)" }
+    }
+
+    Open-Detail 'alpha'
+    $text = Get-DetailText
+    if ((Get-DetailCommands) -ne 'reinstall uninstall' -or -not $text.Contains('Web page|')) { throw "alpha: $(Get-DetailCommands) $text" }
+    $link = @($Ui.DetailPanel.Children | Where-Object { $_ -is [Windows.Controls.Border] -and $_.Child.Children[1].Tag -eq 'link' })[0]
+    Invoke-Click $link.Child.Children[1]
+    if ($mock.url -ne 'https://example.com/alpha') { throw "link: $($mock.url)" }
+    foreach ($bad in 'file:///c:/x.exe', 'calc.exe', 'javascript:1') {
+        if (Get-WebLink @{ link = $bad }) { throw "link accepted: $bad" }
+    }
+
+    Open-Detail 'gamma'
+    $text = Get-DetailText
+    if ((Get-DetailCommands) -ne 'install' -or -not $text.Contains('Dependencies|Alpha, added automatically') -or
+        -not $text.Contains('Version|Not installed')) { throw "gamma: $text" }
+    Open-Detail 'echo'
+    if ((Get-DetailCommands) -ne '') { throw 'an absent preinstalled app offers something' }
+    Open-Detail 'delta'
+    if ((Get-DetailCommands) -ne 'uninstall') { throw 'preinstalled' }
+    Set-Busy $true
+    $enabled = @($Ui.DetailPanel.Children[1].Children | Where-Object { $_.IsEnabled }).Count
+    Set-Busy $false
+    if ($enabled) { throw 'an action is offered during a run' }
+
+    # The name again, or the close button, closes it.
+    Invoke-Click (Get-ListRow 'delta').Name
+    if ($Ui.DetailPane.Visibility -ne 'Collapsed' -or $Ui.SortAvailable.Visibility -ne 'Visible') { throw 'did not close' }
+    Open-Detail 'beta'
+    $close = @($Ui.DetailPanel.Children[0].Children | Where-Object { $_.Tag -eq 'close' })[0]
+    Invoke-Click $close
+    $Ui.DetailPane.Visibility -eq 'Collapsed' -and -not $Ui.DetailId -and (Get-ListRow 'beta').Version.Text -eq '1.10'
+}
+
+Check 'window-lists: favourites are saved, restored and filtered, and hostile lists are ignored' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    function Start-VersionQuery { }
+    Open-Detail 'beta'
+    $star = { @($Ui.DetailPanel.Children[0].Children | Where-Object { $_.Tag -eq 'star' })[0] }
+    if ((& $star).IsChecked) { throw 'a star at start' }
+    (& $star).IsChecked = $true
+    if (-not (& $star).IsChecked -or ((Read-SavedSettings).favourites -join ',') -ne 'beta') { throw 'not saved' }
+    Close-Detail
+    $window = New-ListWindow
+    $Ui.ChipFavourites.IsChecked = $true
+    if ((Get-ShownIds) -ne 'beta') { throw "filter: $(Get-ShownIds)" }
+    Open-Detail 'beta'
+    (& $star).IsChecked = $false
+    if ((Get-ShownIds) -ne '' -or (Read-SavedSettings).favourites.Count) { throw 'not removed' }
+
+    $hostile = @('ok-1', 'ok-1', 'Bad', '../x', ('a' * 65), 7, $null, 'a b', ('b' * 64)) + @(1..300 | ForEach-Object { "app$_" })
+    [IO.File]::WriteAllText($Toolbox.SettingsFile, (ConvertTo-Json -InputObject @{ favourites = $hostile; theme = 'light' }))
+    Read-Settings
+    if ($Settings.favourites.Count -ne 200 -or $Settings.favourites[0] -ne 'ok-1' -or $Settings.favourites[1] -ne ('b' * 64) -or
+        $Settings.theme -ne 'light') { throw "read $($Settings.favourites.Count): $($Settings.favourites[0..2] -join ',')" }
+    foreach ($bad in '{"favourites":"beta"}', '{"favourites":{"a":1}}', '{"favourites":null}', 'junk') {
+        [IO.File]::WriteAllText($Toolbox.SettingsFile, $bad)
+        Read-Settings
+        if ($Settings.favourites.Count) { throw "accepted $bad" }
+    }
+    # One entry stays a list in the file.
+    Set-Favourite 'alpha' $true
+    ([IO.File]::ReadAllText($Toolbox.SettingsFile) -replace '\s', '').Contains('"favourites":["alpha"]')
+}
+
+Check 'window-lists: icons, initials, and a broken icon falls back to initials' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    if ((Get-ListRow 'alpha').Icon.Child -isnot [Windows.Controls.Image]) { throw 'no icon' }
+    foreach ($pair in @(@('beta', 'Be'), @('gamma', 'Ga'), @('delta', 'De'))) {
+        $child = (Get-ListRow $pair[0]).Icon.Child
+        if ($child -isnot [Windows.Controls.TextBlock] -or $child.Text -ne $pair[1]) { throw "initials of $($pair[0])" }
+    }
+    # A huge picture is not even decoded.
+    $bytes = [Convert]::FromBase64String($TinyPng)
+    $bytes[17] = 1
+    $Toolbox.Manifest.icons.huge = [Convert]::ToBase64String($bytes)
+    $Toolbox.Manifest.icons.text = 7
+    -not (Get-IconImage 'huge') -and -not (Get-IconImage 'text') -and (Get-Initials '7-Zip') -eq '7Z' -and (Get-Initials '') -eq ''
+}
+
+Check 'window-lists: the version of an app is asked in the background, once' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $table = "Nazov  ID          Verzia`n---------------------`nGamma  Test.gamma  3.4.5  winget"
+    if ((ConvertFrom-WingetSearch $table 'Test.gamma') -ne '3.4.5' -or (ConvertFrom-WingetSearch $table 'Test.gam') -or
+        (ConvertFrom-WingetSearch 'No package found matching input criteria.' 'Test.gamma')) { throw 'parser' }
+
+    $start = Get-Command Start-UpdateQuery
+    $mock = @{ starts = 0; args = "-NoProfile -Command `"'Gamma  Test.gamma  3.4.5  winget'`"" }
+    function Start-VersionQuery { param($Id) $mock.starts++; & $start -Path $PowerShellExe -Arguments $mock.args }
+    $done = { Wait-For { Step-VersionQuery; -not $Ui.VersionQuery } }
+
+    Open-Detail 'alpha'   # installed: nothing to ask
+    if ($Ui.VersionQuery -or $mock.starts) { throw 'asked for an installed app' }
+    Open-Detail 'gamma'
+    if (-not $Ui.VersionQuery -or -not (Get-DetailText).Contains('Available version|Asking winget')) { throw "asking: $(Get-DetailText)" }
+    & $done
+    if (-not (Get-DetailText).Contains('Available version|3.4.5')) { throw "answer: $(Get-DetailText)" }
+    Close-Detail; Open-Detail 'gamma'
+    if ($mock.starts -ne 1 -or -not (Get-DetailText).Contains('|3.4.5')) { throw 'not cached' }
+
+    Close-Detail
+    $Ui.Versions.Clear()
+    $mock.args = '-NoProfile -Command exit 9'
+    Open-Detail 'gamma'
+    & $done
+    Step-VersionQuery
+    if ($mock.starts -ne 2 -or -not (Get-DetailText).Contains("Available version|$([char]0x2014)")) { throw "failure: $($mock.starts) $(Get-DetailText)" }
+
+    # Stopped before a run, not started during it, asked again after it.
+    Close-Detail
+    $mock.args = '-NoProfile -Command Start-Sleep 60'
+    function Start-ToolboxPlan { $true }
+    function Set-Busy { param($Busy) $Ui.Running = $Busy }
+    Open-Detail 'gamma'
+    Wait-For { $Ui.VersionQuery.State.Process }
+    $query = $Ui.VersionQuery
+    $process = $query.State.Process
+    Start-GuiPlan -Parameters @{ Plan = @() }
+    if ($Ui.VersionQuery -or -not $query.State.Stop) { throw 'a run did not stop it' }
+    Wait-For { Clear-StoppedQueries; -not $Sync.StoppedQueries }
+    Step-VersionQuery
+    if ($Ui.VersionQuery -or -not $process.HasExited) { throw 'asked beside a run' }
+    $Ui.Running = $false
+    Step-VersionQuery
+    if (-not $Ui.VersionQuery) { throw 'not asked again' }
+    Wait-For { $Ui.VersionQuery.State.Process }
+    $process = $Ui.VersionQuery.State.Process
+    Register-QueryShutdown $window
+    $window.Close()
+    Close-UpdateQueries
+    -not $Ui.VersionQuery -and $process.HasExited -and -not $Sync.StoppedQueries
+}
+
+Check 'window-lists: tweak states are read in the background and never beside a run' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    function Get-TweakState {
+        param($Tweak)
+        Start-Sleep -Milliseconds 100
+        switch ($Tweak.id) { 't1' { 'on' } 't2' { 'off' } 't3' { 'partly' } }
+    }
+    $now = { @($Rows['tweaks'] | Sort-Object { $_.Id } | ForEach-Object { $_.Desc.Text }) -join ';' }
+    Show-Page 'tweaks'
+    if ((& $now) -ne 'Checking;Checking;Checking;Checking' -or $Ui.PageSub.Text -ne '4 tweaks') { throw "start: $(& $now)" }
+    $Ui.TweaksDue = $true
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Step-TweakQuery
+    if ($watch.ElapsedMilliseconds -gt 300) { throw "the window waited $($watch.ElapsedMilliseconds) ms" }
+    Wait-For { Step-TweakQuery; -not $Ui.TweakQuery }
+    if ((& $now) -ne 'Now: visible;Now: hidden;Now: partly set;Now: unknown' -or $Ui.PageSub.Text -ne '1 of 4 on') { throw (& $now) }
+
+    # A run stops the query, and what it changes is read again afterwards.
+    function Start-ToolboxPlan { $true }
+    function Set-Busy { param($Busy) $Ui.Running = $Busy }
+    $Ui.TweaksDue = $true
+    Step-TweakQuery
+    $query = $Ui.TweakQuery
+    Start-GuiPlan -Parameters @{ Plan = @(Step-Of 'tweak' (Get-ListRow 't2' 'tweaks').Cb.Tag) }
+    if ($Ui.TweakQuery -or -not $query.State.Stop -or -not $Ui.TweaksDue -or $Sync.StoppedQueries.Count -ne 1) { throw 'not stopped' }
+    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Checking' -or (Get-ListRow 't1' 'tweaks').Desc.Text -ne 'Now: visible') { throw 'stale state' }
+    Step-TweakQuery
+    if ($Ui.TweakQuery) { throw 'read beside a run' }
+    Wait-For { Clear-StoppedQueries; -not $Sync.StoppedQueries }
+    $Ui.Running = $false
+    Wait-For { Step-TweakQuery; -not $Ui.TweakQuery -and -not $Ui.TweaksDue }
+    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Now: hidden') { throw 'not read again' }
+    # A run without tweaks does not ask again; closing drops the query.
+    Start-GuiPlan -Parameters @{ Plan = @(Step-Of 'script' (Get-ListRow 's1' 'scripts').Cb.Tag) }
+    if ($Ui.TweaksDue) { throw 'a script run made it due' }
+    $Ui.Running = $false
+    $Ui.TweaksDue = $true
+    Step-TweakQuery
+    Register-QueryShutdown $window
+    $window.Close()
+    Close-UpdateQueries
+    -not $Ui.TweakQuery -and -not $Ui.TweaksDue -and -not $Sync.StoppedQueries
+}
+
+Check 'window-lists: tweaks are filtered, grouped and applied or undone by their state' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $mock = @{}
+    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
+    Show-Page 'tweaks'
+    $Ui.TweakStates = @{ t1 = 'on'; t2 = 'off'; t3 = 'partly'; t4 = $null }
+    Update-TweakList
+    $groups = @($Ui.TweaksPanel.Children | Where-Object { $_ -is [Windows.Controls.Grid] } | ForEach-Object { $_.Children[0].Text }) -join ','
+    if ($groups -ne 'Performance,Privacy,Explorer') { throw "groups: $groups" }
+    $row = Get-ListRow 't3' 'tweaks'
+    if (($row.Risk.Text, $row.Reversible.Text, $row.Restart.Text -join ',') -ne 'High,Yes,Explorer only') { throw 'columns' }
+    foreach ($case in @(@('ChipTweakActive', 't1'), @('ChipTweakLow', 't1 t4'), @('ChipTweakAdvanced', 't2'), @('ChipTweakHigh', 't3'),
+                        @('ChipTweakAll', 't2 t1 t3 t4'))) {
+        $Ui[$case[0]].IsChecked = $true
+        if ((Get-ShownItems 'tweaks') -ne $case[1]) { throw "$($case[0]): $(Get-ShownItems 'tweaks')" }
+    }
+    $Ui.SearchBox.Text = 'does t4'
+    if ((Get-ShownItems 'tweaks') -ne 't4' -or @($Ui.TweaksPanel.Children | Where-Object { $_.Visibility -eq 'Visible' }).Count -ne 2) { throw 'search' }
+    $Ui.SearchBox.Text = ''
+
+    $buttons = { Get-Buttons 'BtnTweakApply', 'BtnTweakUndo', 'BtnTweaksNone' }
+    if ((& $buttons) -ne '') { throw 'buttons without ticks' }
+    foreach ($item in $Rows['tweaks']) { $item.Cb.IsChecked = $true }
+    if ((& $buttons) -ne 'Apply 3, Undo 3, Clear selection' -or $Ui.TweaksCount.Text -ne 'Selected 4:') { throw "all: $(& $buttons)" }
+    Invoke-Click $Ui.BtnTweakApply
+    if ($mock.plan -ne 'tweak:t2 tweak:t3 tweak:t4') { throw $mock.plan }
+    Invoke-Click $Ui.BtnTweakUndo
+    if ($mock.plan -ne 'untweak:t1 untweak:t3 untweak:t4') { throw $mock.plan }
+    Invoke-Click $Ui.BtnTweaksNone
+    -not (Get-Checked 'tweaks') -and (& $buttons) -eq ''
+}
+
+Check 'window-lists: an opened row explains the change, scripts run by their ticks' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $mock = @{}
+    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
+    Show-Page 'tweaks'
+    $Ui.TweakStates = @{ t2 = 'off' }
+    Update-TweakList
+    $row = Get-ListRow 't2' 'tweaks'
+    if ($row.Detail) { throw 'built before it is opened' }
+    $row.Toggle.IsChecked = $true
+    $text = @(Get-PanelTexts $row.Detail.Panel) -join '|'
+    foreach ($part in 'Does t2', 'Current state|Hidden', 'After the change|Visible',
+                      "HKCU:\Software\ToolboxTest\t2`n  Value = 1", 'service FakeSvc: Disabled', 'task \Fake\Task: Disabled',
+                      'script payloads/apply.ps1') {
+        if (-not $text.Contains($part)) { throw "lacks $part : $text" }
+    }
+    if ($row.Detail.Technical.Header -ne 'Technical details' -or $row.Detail.Technical.IsExpanded -or $row.Root.Child.Children.Count -ne 2) { throw 'technical details start folded' }
+    $row.Toggle.IsChecked = $false
+    if ($row.Detail -or $row.Root.Child.Children.Count -ne 1) { throw 'did not close' }
+
+    Show-Page 'scripts'
+    $said = @($Rows['scripts'] | ForEach-Object { '{0}:{1}/{2}/{3}/{4}' -f $_.Id, $_.Desc.Text, $_.Risk.Text, $_.Reversible.Text, $_.Restart.Text }) -join ';'
+    if ($said -ne 's2:Second/High/Partly/Yes;s1:First/Low/Changes nothing/Not needed') { throw $said }
+    $row = Get-ListRow 's1' 'scripts'
+    $row.Toggle.IsChecked = $true
+    if ((@(Get-PanelTexts $row.Detail.Panel) -join '|') -ne 'script payloads/one.ps1' -or
+        -not $row.Detail.Technical.IsExpanded) { throw 'script details' }
+    $row.Cb.IsChecked = $true
+    if ((Get-Buttons 'BtnRunScripts', 'BtnScriptsNone') -ne 'Run 1, Clear selection') { throw 'run button' }
+    Invoke-Click $Ui.BtnRunScripts
+    $mock.plan -eq 'script:s1'
+}
+
+Check 'window-lists: compact rows are short and have no descriptions' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $Ui.SetCompact.IsChecked = $true
+    foreach ($view in 'apps', 'tweaks', 'scripts') {
+        Show-Page $view
+        Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'compact.png')
+        foreach ($row in $Rows[$view]) {
+            if ($row.Root.Visibility -ne 'Visible') { continue }
+            if ($row.Root.ActualHeight -gt 36 -or $row.Root.ActualHeight -lt 33) { throw "$view $($row.Id): $($row.Root.ActualHeight)" }
+        }
+    }
+    if ((Get-ListRow 'alpha').Desc.Visibility -ne 'Collapsed' -or (Get-ListRow 's1' 'scripts').Desc.Visibility -ne 'Collapsed' -or
+        (Get-ListRow 't1' 'tweaks').Desc.Visibility -ne 'Visible') { throw 'descriptions' }
+    $Ui.SetCompact.IsChecked = $false
+    Show-Page 'apps'
+    Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'compact.png')
+    (Get-ListRow 'alpha').Root.ActualHeight -ge 50
+}
+
+Check 'window-lists: the menu ticks a preset and keeps import and export' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    (Get-ListRow 'gamma').Cb.IsChecked = $true
+    $menu = New-ListMenu
+    $said = @($menu.Items | ForEach-Object { if ($_ -is [Windows.Controls.Separator]) { '-' } else { $_.Header } }) -join ','
+    if ($said -ne 'My preset,-,Import...,Export...') { throw $said }
+    $menu.Items[0].RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.MenuItem]::ClickEvent)))
+    $ticked = @(foreach ($kind in 'apps', 'tweaks', 'scripts') { Get-Checked $kind | ForEach-Object { $_.id } }) -join ' '
+    if ($ticked -ne 'alpha gamma t2 s1') { throw $ticked }
+    $mock = @{}
+    function Start-ListImport { $mock.did += 'i' }
+    function Start-ListExport { $mock.did += 'e' }
+    foreach ($item in $menu.Items[2], $menu.Items[3]) {
+        $item.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.MenuItem]::ClickEvent)))
+    }
+    Set-Busy $true
+    $disabled = -not $Ui.BtnLists.IsEnabled
+    Set-Busy $false
+    $disabled -and $mock.did -eq 'ie' -and (Get-LogText) -match "Preset 'My preset' selected"
+}
+
+Check 'window-lists: language and theme switch keep ticks, order, filters, the panel and open rows' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    function Start-VersionQuery { }
+    $Ui.TweakStates = @{ t1 = 'on' }
+    Update-TweakList
+    (Get-ListRow 'gamma').Cb.IsChecked = $true
+    (Get-ListRow 't2' 'tweaks').Cb.IsChecked = $true
+    (Get-ListRow 't1' 'tweaks').Toggle.IsChecked = $true
+    $Ui.CategoryBox.SelectedIndex = 1
+    Invoke-Click $Ui.SortName
+    Open-Detail 'gamma'
+    $before = Get-ShownIds
+    Select-Item $Ui.SetLanguage 'sk'
+    Select-Item $Ui.SetTheme 'light'
+    $row = Get-ListRow 't1' 'tweaks'
+    $checks = [ordered]@{
+        order    = (Get-ShownIds) -eq $before -and $before -eq 'gamma beta'
+        ticks    = (Get-ListRow 'gamma').Cb.IsChecked -and (Get-ListRow 't2' 'tweaks').Cb.IsChecked
+        category = $Ui.CategoryBox.SelectedIndex -eq 1 -and $Ui.CategoryBox.Items[0].Content -ne 'All categories'
+        panel    = $Ui.DetailId -eq 'gamma' -and $Ui.DetailPane.Visibility -eq 'Visible' -and -not (Get-DetailText).Contains('Dependencies')
+        open     = $row.Toggle.IsChecked -and -not ((@(Get-PanelTexts $row.Detail.Panel) -join '|').Contains('Current state'))
+        texts    = (Get-ListRow 'gamma').State.Text -ne 'Not installed' -and $row.Desc.Text -ne 'Now: visible' -and
+                   $Ui.BtnInstall.Content -ne 'Install 1'
+        colour   = (Get-Colour $row.Desc.Foreground) -eq (Get-Argb $Palettes.light.Ok)
+    }
+    $bad = @($checks.Keys | Where-Object { -not $checks[$_] })
+    if ($bad) { throw "lost: $($bad -join ', ')" }
+    $true
+}
