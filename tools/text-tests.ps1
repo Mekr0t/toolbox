@@ -41,21 +41,66 @@ function Write-SettingsText {
     $path
 }
 
-function Invoke-BuildCopy {
-    # Builds a copy of the project with one extra catalog file. -> the output and the exit code.
-    param([string] $File, [string] $Json)
+function New-BuildCopy {
+    # A copy of the project with one extra file in catalog\ (text, or raw bytes for an icon). -> the folder
+    param([string] $File, [string] $Json, [byte[]] $Bytes)
     $copy = Join-Path $testDir ('build-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path (Join-Path $copy 'tools') -Force | Out-Null
     foreach ($item in 'build.ps1', 'src', 'catalog', 'payloads') { Copy-Item (Join-Path $root $item) $copy -Recurse }
     Copy-Item (Join-Path $root 'tools\release-lib.ps1') (Join-Path $copy 'tools')
     Copy-Item (Join-Path $root 'toolbox.config.example.json') (Join-Path $copy 'toolbox.config.json')
-    [IO.File]::WriteAllText((Join-Path $copy "catalog\$File"), $Json, (New-Object Text.UTF8Encoding($false)))
+    $target = Join-Path $copy "catalog\$File"
+    if ($null -ne $Bytes) { [IO.File]::WriteAllBytes($target, $Bytes) }
+    else { [IO.File]::WriteAllText($target, $Json, (New-Object Text.UTF8Encoding($false))) }
+    $copy
+}
+
+function Invoke-BuildCopy {
+    # Builds a copy of the project with one extra catalog file. -> the output and the exit code.
+    param([string] $File, [string] $Json)
+    $copy = New-BuildCopy $File $Json
     $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'   # the child writes to stderr
     try { $out = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copy 'build.ps1') 2>&1 | Out-String }
     finally { $ErrorActionPreference = $saved }
     @($out, $LASTEXITCODE)
+}
+
+function Invoke-BuildCopies {
+    # Several copies, at most two child builds at the same time. Each case has File and
+    # Json or Bytes. -> a list, in the same order, of @(output, exit code).
+    param([object[]] $Cases)
+    $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $running = @()
+    $done = @{}
+    for ($index = 0; $index -lt @($Cases).Count; $index++) {
+        while ($true) {
+            $busy = @($running | Where-Object { -not $_.Proc.HasExited })
+            if ($busy.Count -lt 2) { break }
+            $busy[0].Proc.WaitForExit()
+        }
+        $case = $Cases[$index]
+        $copy = New-BuildCopy $case.File $case.Json $case.Bytes
+        $base = Join-Path $testDir ('build-out-' + [guid]::NewGuid().ToString('N'))
+        $proc = Start-Process -FilePath $shell -NoNewWindow -PassThru `
+            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $copy 'build.ps1')) `
+            -RedirectStandardOutput "$base.out" -RedirectStandardError "$base.err"
+        [void]$proc.Handle   # without this ExitCode stays empty on PS 5.1
+        $running += @{ Proc = $proc; Base = $base; Index = $index }
+    }
+    foreach ($job in $running) {
+        $job.Proc.WaitForExit()
+        $text = [IO.File]::ReadAllText("$($job.Base).out") + [IO.File]::ReadAllText("$($job.Base).err")
+        $done[$job.Index] = @($text, $job.Proc.ExitCode)
+    }
+    @(0..(@($Cases).Count - 1) | ForEach-Object { , $done[$_] })
+}
+
+function Assert-StateIs {
+    # Compares a state with the wanted one; $null means no state at all.
+    param($Got, $Want, [string] $Label)
+    if ("$Got" -cne "$Want") { throw "${Label}: got '$Got', wanted '$Want'" }
 }
 
 Check 'texts: the manifest carries the Slovak table' {
@@ -263,6 +308,224 @@ Check 'settings: an unwritable path returns false and does not throw' {
     } finally {
         Remove-Item -LiteralPath $blocker -Force -ErrorAction SilentlyContinue
         Restore-TextTestState $state
+    }
+    $true
+}
+
+Check 'state: a registry tweak is on, off or partly, and a missing key or a wrong type is not on' {
+    $key = "HKCU:\Software\ToolboxTest-$([guid]::NewGuid().ToString('N'))"
+    try {
+        Set-RegValue $key 'Number' 'DWord' 1
+        Set-RegValue $key 'Text' 'String' 'x'
+        Set-RegValue $key 'Wrong' 'String' '1'
+        $num = @{ path = $key; name = 'Number'; type = 'DWord'; value = 1 }
+        $text = @{ path = $key; name = 'Text'; type = 'String'; value = 'x' }
+        $otherText = @{ path = $key; name = 'Text'; type = 'String'; value = 'y' }
+        $otherNum = @{ path = $key; name = 'Number'; type = 'DWord'; value = 2 }
+        $wrongType = @{ path = $key; name = 'Wrong'; type = 'DWord'; value = 1 }
+        $missingKey = @{ path = "$key\Missing"; name = 'Number'; type = 'DWord'; value = 1 }
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($num, $text) }) 'on' 'all match'
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($otherNum, $otherText) }) 'off' 'none match'
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($num, $otherText) }) 'partly' 'some match'
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($missingKey) }) 'off' 'missing key'
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($wrongType) }) 'off' 'right number, wrong type'
+    } finally { Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue }
+    $true
+}
+
+Check 'state: an unnamed default value, a DWord above 0x7FFFFFFF and a tweak with nothing to check' {
+    $key = "HKCU:\Software\ToolboxTest-$([guid]::NewGuid().ToString('N'))"
+    try {
+        Set-RegValue $key 'Other' 'DWord' 0
+        $default = @{ path = $key; name = ''; type = 'String'; value = '' }
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($default) }) 'off' 'default value missing'
+        Set-RegValue $key '' 'String' ''
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($default) }) 'on' 'default value empty'
+        Set-RegValue $key 'High' 'DWord' 4294967295
+        $high = @{ path = $key; name = 'High'; type = 'DWord'; value = 4294967295 }
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($high) }) 'on' 'DWord 0xFFFFFFFF'
+        Set-RegValue $key 'High' 'DWord' 2147483648
+        $high.value = 2147483648
+        Assert-StateIs (Get-TweakState @{ id = 't'; registry = @($high) }) 'on' 'DWord 0x80000000'
+    } finally { Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue }
+    Assert-StateIs (Get-TweakState @{ id = 't' }) $null 'no registry, services, tasks or detect'
+    Assert-StateIs (Get-TweakState @{ id = 't'; registry = @() }) $null 'empty registry list'
+    $true
+}
+
+Check 'state: a read error gives no state and no exception' {
+    function Get-RegSnapshot { throw 'read failed' }
+    $tweak = @{ id = 't'; registry = @(@{ path = 'HKCU:\Software'; name = 'x'; type = 'DWord'; value = 1 }) }
+    Assert-StateIs (Get-TweakState $tweak) $null 'read error'
+    $true
+}
+
+Check 'state: services, tasks, hibernation and power plan with stand-ins' {
+    # The stand-ins read these variables from the caller, so each case only sets them.
+    function Get-ServiceState {
+        param([string] $Name)
+        if ($Name -eq 'Gone') { return $null }
+        @{ kind = 'service'; name = $Name; startup = $stubStartup; running = $false; delayed = $false }
+    }
+    function Get-TaskState {
+        param([string] $Name)
+        if ($Name -eq 'Gone\Task') { return $null }
+        @{ kind = 'task'; name = $Name; enabled = $stubEnabled }
+    }
+    function Get-HibernationState { @{ kind = 'hibernation'; enabled = $stubHibernation } }
+    function Get-PowerPlanState { @{ kind = 'powerplan'; active = $stubPlan; owned = $false } }
+    $listed = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
+    $unlisted = '381b4222-f694-41f0-9685-ff5bb260df2e'
+
+    $stubStartup = 'Disabled'
+    Assert-StateIs (Get-TweakState @{ id = 't'; services = @(@{ name = 'SvcA'; startup = 'Disabled' }) }) 'on' 'service matches'
+    $stubStartup = 'Manual'
+    Assert-StateIs (Get-TweakState @{ id = 't'; services = @(@{ name = 'SvcA'; startup = 'Disabled' }) }) 'off' 'service does not match'
+    Assert-StateIs (Get-TweakState @{ id = 't'; services = @(@{ name = 'Gone'; startup = 'Disabled' }, @{ name = 'SvcA'; startup = 'Disabled' }) }) 'off' 'missing service is ignored, not counted as on'
+    Assert-StateIs (Get-TweakState @{ id = 't'; services = @(@{ name = 'Gone'; startup = 'Disabled' }) }) $null 'only a missing service'
+    $stubStartup = 'Disabled'
+    Assert-StateIs (Get-TweakState @{ id = 't'; services = @(@{ name = 'Gone'; startup = 'Disabled' }, @{ name = 'SvcA'; startup = 'Disabled' }) }) 'on' 'missing service ignored'
+
+    $stubEnabled = $false
+    Assert-StateIs (Get-TweakState @{ id = 't'; tasks = @('\Team\Task') }) 'on' 'task disabled'
+    $stubEnabled = $true
+    Assert-StateIs (Get-TweakState @{ id = 't'; tasks = @('\Team\Task') }) 'off' 'task enabled'
+    Assert-StateIs (Get-TweakState @{ id = 't'; tasks = @('Gone\Task') }) $null 'only a missing task'
+
+    $stubHibernation = $false
+    Assert-StateIs (Get-TweakState @{ id = 't'; detect = @{ hibernation = $false } }) 'on' 'hibernation off, wanted off'
+    $stubHibernation = $true
+    Assert-StateIs (Get-TweakState @{ id = 't'; detect = @{ hibernation = $false } }) 'off' 'hibernation on, wanted off'
+
+    $stubPlan = $listed
+    Assert-StateIs (Get-TweakState @{ id = 't'; detect = @{ powerplan = @($listed, '5f66e6c6-3982-4520-8794-a7df2b601915') } }) 'on' 'listed power plan'
+    $stubPlan = $unlisted
+    Assert-StateIs (Get-TweakState @{ id = 't'; detect = @{ powerplan = @($listed, '5f66e6c6-3982-4520-8794-a7df2b601915') } }) 'off' 'unlisted power plan'
+    $true
+}
+
+Check 'state: every catalog tweak gives on, off, partly or nothing, and nothing is written' {
+    # Writes throw and are also recorded, because Get-TweakState would hide the throw.
+    $writes = New-Object System.Collections.ArrayList
+    function Set-RegValue { [void]$writes.Add('Set-RegValue'); throw 'writes are not allowed' }
+    function Set-ServiceState { [void]$writes.Add('Set-ServiceState'); throw 'writes are not allowed' }
+    function New-Item { [void]$writes.Add('New-Item'); throw 'writes are not allowed' }
+    function Set-ItemProperty { [void]$writes.Add('Set-ItemProperty'); throw 'writes are not allowed' }
+    function Remove-Item { [void]$writes.Add('Remove-Item'); throw 'writes are not allowed' }
+    function Get-ServiceState { param([string] $Name) @{ kind = 'service'; name = $Name; startup = 'Manual'; running = $false; delayed = $false } }
+    function Get-TaskState { param([string] $Name) @{ kind = 'task'; name = $Name; enabled = $true } }
+    function Get-PowerPlanState { @{ kind = 'powerplan'; active = '381b4222-f694-41f0-9685-ff5bb260df2e'; owned = $false } }
+    $count = 0
+    foreach ($tweak in @($Toolbox.Manifest.tweaks)) {
+        $state = Get-TweakState $tweak
+        if ($null -ne $state -and $state -cnotin 'on', 'off', 'partly') { throw "$($tweak['id']): '$state' is not one of the four outcomes" }
+        $count++
+    }
+    if ($writes.Count) { throw "writes were attempted: $($writes -join ', ')" }
+    if ($count -lt 1) { throw 'no tweaks were checked' }
+    $true
+}
+
+Check 'state: every tweak and script has risk and restart, and every tweak has both state texts in both languages' {
+    $risks = 'low', 'advanced', 'high'
+    $restarts = 'no', 'explorer', 'signout', 'yes'
+    foreach ($tweak in @($Toolbox.Manifest.tweaks)) {
+        $id = $tweak['id']
+        if ($tweak['risk'] -cnotin $risks) { throw "tweak ${id}: risk '$($tweak['risk'])'" }
+        if ($tweak['restart'] -cnotin $restarts) { throw "tweak ${id}: restart '$($tweak['restart'])'" }
+        foreach ($block in $tweak['states'], $tweak['sk']['states']) {
+            foreach ($key in 'off', 'on') {
+                if ($block -isnot [hashtable] -or $block[$key] -isnot [string] -or -not $block[$key].Trim()) { throw "tweak ${id}: no '$key' state text" }
+            }
+        }
+    }
+    foreach ($script in @($Toolbox.Manifest.scripts)) {
+        $id = $script['id']
+        if ($script['risk'] -cnotin $risks) { throw "script ${id}: risk '$($script['risk'])'" }
+        if ($script['restart'] -cnotin $restarts) { throw "script ${id}: restart '$($script['restart'])'" }
+        if ($script['reversible'] -cnotin 'no', 'partly', 'unneeded') { throw "script ${id}: reversible '$($script['reversible'])'" }
+    }
+    $true
+}
+
+Check 'state: every icon is named after an app and is a PNG between 32 and 96 pixels' {
+    Add-Type -AssemblyName System.Drawing
+    $ids = @($Toolbox.Manifest.apps | ForEach-Object { $_['id'] })
+    $icons = $Toolbox.Manifest.icons
+    if (-not $icons -or $icons.Count -lt 1) { throw 'the manifest has no icons' }
+    foreach ($key in @($icons.Keys)) {
+        if ($ids -cnotcontains $key) { throw "icon '$key' is not an app id" }
+        $bytes = [Convert]::FromBase64String([string]$icons[$key])
+        if ($bytes.Length -gt 24KB) { throw "icon '$key' is $($bytes.Length) bytes" }
+        if ([BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw "icon '$key' is not a PNG" }
+        $stream = New-Object IO.MemoryStream (, $bytes)
+        try {
+            $image = [Drawing.Image]::FromStream($stream)
+            try {
+                if ($image.Width -lt 32 -or $image.Width -gt 96 -or $image.Height -lt 32 -or $image.Height -gt 96) {
+                    throw "icon '$key' is $($image.Width) x $($image.Height)"
+                }
+            } finally { $image.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+    $true
+}
+
+Check 'build: catalog entries without risk, restart, states or reversible stop the build' {
+    $valid = '[{"id":"zz-ok","name":"ZZ","risk":"low","restart":"no","states":{"off":"Off","on":"On"},"registry":[{"path":"HKCU:\\Software\\ZZ","name":"A","type":"DWord","value":1}]}]'
+    $cases = @(
+        @{ Name = 'control: a complete entry builds';  File = 'tweaks\zz-ok.json';       Json = $valid; Want = @() },
+        @{ Name = 'tweak without risk';                 File = 'tweaks\zz-risk.json';     Json = '[{"id":"zz-norisk","name":"ZZ","restart":"no","states":{"off":"Off","on":"On"}}]'; Want = @("'zz-norisk'", "needs a 'risk'") },
+        @{ Name = 'tweak with a bad restart';           File = 'tweaks\zz-restart.json';  Json = '[{"id":"zz-badrestart","name":"ZZ","risk":"low","restart":"reboot","states":{"off":"Off","on":"On"}}]'; Want = @("'zz-badrestart'", "needs a 'restart' of no, explorer, signout or yes") },
+        @{ Name = 'tweak without states';               File = 'tweaks\zz-states.json';   Json = '[{"id":"zz-nostates","name":"ZZ","risk":"low","restart":"no"}]'; Want = @("'zz-nostates'", "needs the texts 'off' and 'on'") },
+        @{ Name = 'Slovak states missing one text';     File = 'tweaks\zz-sk.json';       Json = '[{"id":"zz-skstates","name":"ZZ","risk":"low","restart":"no","states":{"off":"Off","on":"On"},"sk":{"name":"ZZ","states":{"off":"Vypnute"}}}]'; Want = @("'zz-skstates'", "needs the texts 'off' and 'on'") },
+        @{ Name = 'script without reversible';          File = 'scripts\zz-rev.json';     Json = '[{"id":"zz-noreversible","name":"ZZ","risk":"low","restart":"no","run":"payloads/clean-temp.ps1"}]'; Want = @("'zz-noreversible'", "needs a 'reversible' of no, partly or unneeded") }
+    )
+    $results = Invoke-BuildCopies $cases
+    for ($i = 0; $i -lt $cases.Count; $i++) {
+        $case = $cases[$i]; $out = $results[$i][0]; $code = $results[$i][1]
+        if (-not $case.Want.Count) {
+            if ($code -ne 0) { throw "$($case.Name): exit $code, $out" }
+            continue
+        }
+        # the message may wrap, so compare without white space
+        $flat = $out -replace '\s+', ''
+        if ($code -eq 0) { throw "$($case.Name): the build did not stop" }
+        foreach ($fragment in $case.Want) {
+            if (-not $flat.Contains(($fragment -replace '\s+', ''))) { throw "$($case.Name): no '$fragment' in $out" }
+        }
+    }
+    $true
+}
+
+Check 'build: icons that are no app id, not a PNG or over 24 KB stop the build' {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object Drawing.Bitmap 32, 32
+    $stream = New-Object IO.MemoryStream
+    try {
+        $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        $png = $stream.ToArray()
+    } finally { $bitmap.Dispose(); $stream.Dispose() }
+    $big = New-Object byte[] ($png.Length + 25000)
+    [Array]::Copy($png, $big, $png.Length)
+    $cases = @(
+        @{ Name = 'control: a PNG for an app builds'; File = 'icons\git.png';      Bytes = $png; Want = @() },
+        @{ Name = 'icon with no app id';              File = 'icons\zz-no-app.png'; Bytes = $png; Want = @("zz-no-app.png", "there is no app with this id") },
+        @{ Name = 'icon that is not a PNG';           File = 'icons\git.png';      Bytes = [Text.Encoding]::ASCII.GetBytes('not a png file'); Want = @("git.png", "not a PNG of at most 24 KB") },
+        @{ Name = 'icon over 24 KB';                  File = 'icons\git.png';      Bytes = $big; Want = @("git.png", "not a PNG of at most 24 KB") }
+    )
+    $results = Invoke-BuildCopies $cases
+    for ($i = 0; $i -lt $cases.Count; $i++) {
+        $case = $cases[$i]; $out = $results[$i][0]; $code = $results[$i][1]
+        $flat = $out -replace '\s+', ''
+        if (-not $case.Want.Count) {
+            if ($code -ne 0) { throw "$($case.Name): exit $code, $out" }
+            continue
+        }
+        if ($code -eq 0) { throw "$($case.Name): the build did not stop" }
+        foreach ($fragment in $case.Want) {
+            if (-not $flat.Contains(($fragment -replace '\s+', ''))) { throw "$($case.Name): no '$fragment' in $out" }
+        }
     }
     $true
 }

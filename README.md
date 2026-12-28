@@ -684,6 +684,37 @@ Write-Log '  done' 'ok'
 `payloads/my-dev-setup.ps1` is already stubbed with git identity, an SSH key and
 folder creation -- edit that rather than starting from scratch.
 
+### Risk, restart, states and reversible
+
+Tweaks and scripts describe what they change with a few fields. `build.ps1`
+refuses an entry without them.
+
+| field | on | values |
+|---|---|---|
+| `risk` | tweaks, scripts | `low`, `advanced`, `high` |
+| `restart` | tweaks, scripts | `no`, `explorer` (restarts the shell), `signout`, `yes` |
+| `states` | tweaks | `{ "off": "Hidden", "on": "Visible" }`, the two words for the state |
+| `reversible` | scripts | `no`, `partly`, `unneeded` (nothing to undo) |
+
+```json
+"risk": "low", "restart": "explorer", "states": { "off": "Hidden", "on": "Visible" }
+```
+
+Slovak goes into `sk` next to the English: `"sk": { "states": { "off": "Skryté", "on": "Viditeľné" } }`.
+A tweak needs both words in both languages.
+
+Toolbox works out whether a tweak is **on**, **off** or **partly** by reading what
+it would set: its registry values, services and scheduled tasks. A service or task
+that this Windows does not have is ignored. A tweak with nothing to check has no
+state at all. Payload-only tweaks say what to look for:
+
+```json
+"detect": { "hibernation": false }
+"detect": { "powerplan": ["e9a42b02-d5df-448d-aa00-03f14749eb61"] }
+```
+
+The check only reads, so it also works without administrator rights.
+
 ### Slovak texts
 
 An entry can carry its Slovak text in an `sk` block, placed after `description`
@@ -695,6 +726,13 @@ without the block simply stays English. The window's own labels live in
 `catalog/texts/sk.json`, keyed by the English text, with `"one|many"` keys for
 plural forms as three strings. `build.ps1` refuses a malformed `sk` block or
 texts file, but a missing translation is not an error.
+
+### App icons
+
+An app can show a logo: put a PNG at `catalog/icons/<app id>.png`, for example
+`catalog/icons/git.png` for `"id": "git"`. Make it 64 x 64 and at most 24 KB. An
+app without one shows its initials instead. `build.ps1` refuses a file whose name
+is not an app id, a file that is not a PNG, and one over 24 KB.
 
 ### A preset
 
