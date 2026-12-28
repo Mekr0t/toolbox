@@ -4,7 +4,8 @@
     "name": "Disable Game DVR / background recording",
     "category": "Performance",
     "description": "Removes the background capture overhead from games",
-    "sk": { "name": "Vypnúť nahrávanie hier na pozadí", "description": "Hry nebude brzdiť nahrávanie. Klipy cez Win+G nepôjdu." },
+    "risk": "low", "restart": "no", "states": { "off": "On", "on": "Off" },
+    "sk": { "name": "Vypnúť nahrávanie hier na pozadí", "description": "Hry nebude brzdiť nahrávanie. Klipy cez Win+G nepôjdu.", "states": { "off": "Zapnuté", "on": "Vypnuté" } },
     "registry": [
       { "path": "HKCU:\\System\\GameConfigStore",                                        "name": "GameDVR_Enabled",     "type": "DWord", "value": 0 },
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",          "name": "AppCaptureEnabled",   "type": "DWord", "value": 0 },
@@ -16,7 +17,8 @@
     "name": "Remove startup app delay",
     "category": "Performance",
     "description": "Startup programs launch immediately instead of after ~10s",
-    "sk": { "name": "Spúšťať programy hneď po prihlásení", "description": "Windows nebude čakať približne 10 sekúnd." },
+    "risk": "low", "restart": "no", "states": { "off": "Delayed", "on": "Immediate" },
+    "sk": { "name": "Spúšťať programy hneď po prihlásení", "description": "Windows nebude čakať približne 10 sekúnd.", "states": { "off": "S odkladom", "on": "Hneď" } },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize", "name": "StartupDelayInMSec", "type": "DWord", "value": 0 }
     ]
@@ -25,7 +27,9 @@
     "id": "faster-menus",
     "name": "Faster menu animations",
     "category": "Performance",
-    "sk": { "name": "Rýchlejšie ponuky", "description": "Ponuky sa otvoria takmer bez čakania." },
+    "description": "Menus open with almost no delay.",
+    "risk": "low", "restart": "signout", "states": { "off": "400 ms", "on": "50 ms" },
+    "sk": { "name": "Rýchlejšie ponuky", "description": "Ponuky sa otvoria takmer bez čakania.", "states": { "off": "400 ms", "on": "50 ms" } },
     "registry": [
       { "path": "HKCU:\\Control Panel\\Desktop", "name": "MenuShowDelay", "type": "String", "value": "50" }
     ]
@@ -35,8 +39,10 @@
     "name": "Enable Ultimate Performance power plan",
     "category": "Performance",
     "description": "Adds and activates the hidden ultimate performance plan (desktops)",
-    "sk": { "name": "Plán Ultimate Performance", "description": "Najvyšší výkon za cenu vyššej spotreby. Nevhodné pre notebook." },
+    "risk": "advanced", "restart": "no", "states": { "off": "Another plan", "on": "Ultimate Performance" },
+    "sk": { "name": "Plán Ultimate Performance", "description": "Najvyšší výkon za cenu vyššej spotreby. Nevhodné pre notebook.", "states": { "off": "Iný plán", "on": "Ultimate Performance" } },
     "capture": ["powerplan"],
+    "detect": { "powerplan": ["e9a42b02-d5df-448d-aa00-03f14749eb61", "5f66e6c6-3982-4520-8794-a7df2b601915"] },
     "apply": "payloads/power-ultimate-apply.ps1",
     "undo":  "payloads/power-ultimate-undo.ps1"
   },
@@ -45,8 +51,10 @@
     "name": "Disable hibernation",
     "category": "Performance",
     "description": "Frees hiberfil.sys (several GB). Also disables fast startup.",
-    "sk": { "name": "Vypnúť hibernáciu", "description": "Uvoľní niekoľko GB na systémovom disku. Zároveň vypne rýchle spustenie Windows." },
+    "risk": "high", "restart": "no", "states": { "off": "On", "on": "Off" },
+    "sk": { "name": "Vypnúť hibernáciu", "description": "Uvoľní niekoľko GB na systémovom disku. Zároveň vypne rýchle spustenie Windows.", "states": { "off": "Zapnuté", "on": "Vypnuté" } },
     "capture": ["hibernation"],
+    "detect": { "hibernation": false },
     "apply": "payloads/hibernation-off.ps1",
     "undo":  "payloads/hibernation-on.ps1"
   }

@@ -75,6 +75,23 @@ function Write-Utf8NoBom {
 
 # --- 1. catalog -> manifest.json --------------------------------------------
 
+function Assert-Risk {
+    # What the window tells people before they change something is never optional.
+    param([string] $File, [string] $Kind, $Item)
+    $where = "${File}: '$($Item.id)'"
+    if ($Item.risk -cnotin 'low', 'advanced', 'high') { throw "$where needs a 'risk' of low, advanced or high" }
+    if ($Item.restart -cnotin 'no', 'explorer', 'signout', 'yes') { throw "$where needs a 'restart' of no, explorer, signout or yes" }
+    if ($Kind -eq 'scripts') {
+        if ($Item.reversible -cnotin 'no', 'partly', 'unneeded') { throw "$where needs a 'reversible' of no, partly or unneeded" }
+        return
+    }
+    foreach ($states in $Item.states, $(if ($Item.sk) { $Item.sk.states } else { $Item.states })) {
+        foreach ($key in 'off', 'on') {
+            if (-not $states -or $states.$key -isnot [string] -or -not $states.$key.Trim()) { throw "$where needs the texts 'off' and 'on' in 'states'" }
+        }
+    }
+}
+
 function Read-CatalogDir {
     param([string] $Name)
     $dir = Join-Path $root "catalog\$Name"
@@ -96,10 +113,12 @@ function Read-CatalogDir {
             if ($item.PSObject.Properties['sk']) {
                 if ($item.sk -isnot [Management.Automation.PSCustomObject]) { throw "$($file.Name): '$($item.id)' has an 'sk' that is not an object" }
                 foreach ($property in $item.sk.PSObject.Properties) {
+                    if ($property.Name -ceq 'states' -and $Name -eq 'tweaks') { continue }   # see Assert-Risk
                     if ($property.Name -notin 'name', 'description') { throw "$($file.Name): '$($item.id)' has an unknown key 'sk.$($property.Name)'" }
                     if ($property.Value -isnot [string] -or -not $property.Value.Trim()) { throw "$($file.Name): '$($item.id)' has an empty or non-string 'sk.$($property.Name)'" }
                 }
             }
+            if ($Name -in 'tweaks', 'scripts') { Assert-Risk $file.Name $Name $item }
             $items += $item
         }
         Write-Host ("  {0,-24} {1,3} entries" -f $file.Name, @($parsed).Count) -ForegroundColor DarkGray
@@ -138,6 +157,15 @@ foreach ($file in Get-ChildItem (Join-Path $root 'catalog\texts') -Filter *.json
     }
 }
 
+# app icons, <app id>.png; the window shows initials for an app without one
+$icons = [ordered]@{}
+foreach ($file in Get-ChildItem (Join-Path $root 'catalog\icons') -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name) {
+    if ($apps.id -cnotcontains $file.BaseName) { throw "$($file.Name): there is no app with this id" }
+    $bytes = [IO.File]::ReadAllBytes($file.FullName)
+    if ($bytes.Length -gt 24KB -or [BitConverter]::ToString($bytes, 0, 4) -ne '89-50-4E-47') { throw "$($file.Name): not a PNG of at most 24 KB" }
+    $icons[$file.BaseName] = [Convert]::ToBase64String($bytes)
+}
+
 # duplicate ids would make presets ambiguous
 foreach ($set in @(@{ N = 'apps'; V = $apps }, @{ N = 'tweaks'; V = $tweaks }, @{ N = 'scripts'; V = $scripts })) {
     $dupes = $set.V | Group-Object id | Where-Object Count -gt 1
@@ -166,6 +194,7 @@ $manifestJson = [ordered]@{
     scripts   = $scripts
     presets   = $presets
     texts     = $texts
+    icons     = $icons
 } | ConvertTo-Json -Depth 12
 # Plain ASCII, so that no server, proxy or editor can damage an accent.
 $manifestJson = [regex]::Replace($manifestJson, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
