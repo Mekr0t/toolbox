@@ -745,6 +745,8 @@ function Update-SelectionLines {
     foreach ($entry in @(@('BtnAppsNone', 'apps'), @('BtnTweaksNone', 'tweaks'), @('BtnScriptsNone', 'scripts'))) {
         $Ui[$entry[0]].Visibility = if ($any[$entry[1]]) { 'Visible' } else { 'Collapsed' }
     }
+    # A preset would tick apps that the Updates page does not list.
+    $Ui.BtnLists.Visibility = if ($Ui.Page -eq 'updates') { 'Collapsed' } else { 'Visible' }
     $all = if ($Ui.Page -eq 'updates' -and -not $any.apps) { @(Get-UpdatableApps).Count } else { 0 }
     Set-ActionButton $Ui.BtnUpdateAll $all (Get-Text 'Update all ({0})' $all)
 

@@ -389,10 +389,12 @@ Check 'window: screen readers reach the content of every page' {
     $window = New-TestWindow
     $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
     $page = 0
-    foreach ($wanted in 'BtnLists', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'BtnLists') {
+    foreach ($wanted in 'BtnLists', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'SortName') {
         $Ui.Tabs.SelectedIndex = $page++
         Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
-        if (@(Find-AutomationIds $peer) -notcontains $wanted) { throw "$wanted cannot be reached" }
+        $ids = @(Find-AutomationIds $peer)
+        if ($ids -notcontains $wanted) { throw "$wanted cannot be reached" }
+        if ($page -in 1, 6 -and ($Ui.BtnLists.Visibility -eq 'Visible') -ne ($page -eq 1)) { throw "the presets button on page $page" }
     }
     $row = @($Rows['apps'] | Where-Object { $_.Id -eq 'git' })[0]
     [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($row.Cb).GetName() -eq 'Git'
