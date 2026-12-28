@@ -221,19 +221,29 @@ Check 'window-lists: the Updates page, its badge and what it says when empty' {
     if ($Ui.AppsEmpty.Text -ne 'Updates could not be checked') { throw 'a failed check claims all is well' }
     $Ui.UpdateFailed = $false
 
-    # Ticked on the Apps page, and not shown here: nothing is offered for it.
+    # Ticked on the Apps page, and not shown here: nothing is offered for it,
+    # not even to clear it.
     (Get-ListRow 'alpha').Cb.IsChecked = $true
+    if ((Get-Buttons) -ne '' -or $Ui.AppsCount.Text -ne 'Showing 0') { throw "no updates: $(Get-Buttons) $($Ui.AppsCount.Text)" }
     Set-AvailableUpdates @{ 'Test.beta' = @{ Current = '1.10'; Available = '2.0' } }
     if ($Ui.NavUpdatesBadge.Text -ne '1' -or $Ui.NavUpdatesBadge.Visibility -ne 'Visible' -or
         [Windows.Automation.AutomationProperties]::GetName($Ui.NavUpdates) -ne 'Updates, 1') { throw 'badge' }
     if ($Ui.UpdatesTab.Content -ne $Ui.AppsView -or (Get-ShownIds) -ne 'beta' -or $Ui.AppChips.Visibility -eq 'Visible' -or
         $Ui.AppsEmpty.Visibility -ne 'Collapsed') { throw "page: $(Get-ShownIds)" }
-    if ((Get-Buttons) -ne 'Update all (1), Clear selection') { throw "buttons: $(Get-Buttons)" }
+    if ((Get-Buttons) -ne 'Update all (1)' -or $Ui.AppsCount.Text -ne 'Showing 1') { throw "buttons: $(Get-Buttons)" }
     Invoke-Click $Ui.BtnUpdateAll
     if ($mock.plan -ne 'update:beta') { throw $mock.plan }
     (Get-ListRow 'beta').Cb.IsChecked = $true
-    if ((Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection') { throw "ticked: $(Get-Buttons)" }
+    if ((Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1:') { throw "ticked: $(Get-Buttons)" }
+    # A search hides the row, not the tick.
+    $Ui.SearchBox.Text = 'nothing like it'
+    if ($Ui.AppsCount.Text -ne 'Selected 1:' -or (Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection') { throw "searched: $(Get-Buttons)" }
+    $Ui.SearchBox.Text = ''
+    # Clearing here leaves the ticks of the Apps page alone.
+    Invoke-Click $Ui.BtnAppsNone
+    if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'alpha' -or (Get-Buttons) -ne 'Update all (1)') { throw "cleared: $(Get-Buttons)" }
     Show-Page 'apps'
+    if ($Ui.AppsCount.Text -ne 'Selected 1:' -or (Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "back: $(Get-Buttons)" }
     $Ui.AppsTab.Content -eq $Ui.AppsView -and (Get-ShownIds) -eq 'alpha beta gamma' -and $Ui.AppChips.Visibility -eq 'Visible' -and
         $Ui.ChipAll.IsChecked
 }
@@ -248,10 +258,10 @@ Check 'window-lists: the detail panel shows the fields and actions of one app' {
 
     Invoke-Click (Get-ListRow 'beta').Name
     if ($Ui.DetailPane.Visibility -ne 'Visible' -or $Ui.SortAvailable.Visibility -ne 'Collapsed' -or
-        (Get-ListRow 'beta').Version.Text -ne "1.10 $([char]0x2192) 2.0") { throw 'the list did not make room' }
+        (Get-ListRow 'beta').Version.Text -ne "1.10 $([char]0x2192)$([char]0x00A0)2.0") { throw 'the list did not make room' }
     $text = Get-DetailText
     foreach ($part in 'Beta|About Beta', 'Version|1.10', 'Available version|2.0', 'Source|winget: Test.beta',
-                      'Fallback source|choco: beta', 'Category|Media', 'Dependencies|None') {
+                      'Fallback source|choco: beta', 'Category|Media', 'Dependencies|None', 'ID|beta') {
         if (-not $text.Contains($part)) { throw "beta lacks $part : $text" }
     }
     if ((Get-DetailCommands) -ne 'update reinstall uninstall' -or $text -match 'Web page') { throw "beta: $(Get-DetailCommands)" }
@@ -309,7 +319,7 @@ Check 'window-lists: favourites are saved, restored and filtered, and hostile li
     (& $star).IsChecked = $false
     if ((Get-ShownIds) -ne '' -or (Read-SavedSettings).favourites.Count) { throw 'not removed' }
 
-    $hostile = @('ok-1', 'ok-1', 'Bad', '../x', ('a' * 65), 7, $null, 'a b', ('b' * 64)) + @(1..300 | ForEach-Object { "app$_" })
+    $hostile = @('ok-1', 'ok-1', "newline`n", 'Bad', '../x', ('a' * 65), 7, $null, 'a b', ('b' * 64)) + @(1..300 | ForEach-Object { "app$_" })
     [IO.File]::WriteAllText($Toolbox.SettingsFile, (ConvertTo-Json -InputObject @{ favourites = $hostile; theme = 'light' }))
     Read-Settings
     if ($Settings.favourites.Count -ne 200 -or $Settings.favourites[0] -ne 'ok-1' -or $Settings.favourites[1] -ne ('b' * 64) -or
@@ -410,7 +420,7 @@ Check 'window-lists: tweak states are read in the background and never beside a 
     Step-TweakQuery
     if ($watch.ElapsedMilliseconds -gt 300) { throw "the window waited $($watch.ElapsedMilliseconds) ms" }
     Wait-For { Step-TweakQuery; -not $Ui.TweakQuery }
-    if ((& $now) -ne 'Now: visible;Now: hidden;Now: partly set;Now: unknown' -or $Ui.PageSub.Text -ne '1 of 4 on') { throw (& $now) }
+    if ((& $now) -ne 'Now: Visible;Now: Hidden;Now: Partly set;Now: Unknown' -or $Ui.PageSub.Text -ne '1 of 4 on') { throw (& $now) }
 
     # A run stops the query, and what it changes is read again afterwards.
     function Start-ToolboxPlan { $true }
@@ -420,13 +430,13 @@ Check 'window-lists: tweak states are read in the background and never beside a 
     $query = $Ui.TweakQuery
     Start-GuiPlan -Parameters @{ Plan = @(Step-Of 'tweak' (Get-ListRow 't2' 'tweaks').Cb.Tag) }
     if ($Ui.TweakQuery -or -not $query.State.Stop -or -not $Ui.TweaksDue -or $Sync.StoppedQueries.Count -ne 1) { throw 'not stopped' }
-    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Checking' -or (Get-ListRow 't1' 'tweaks').Desc.Text -ne 'Now: visible') { throw 'stale state' }
+    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Checking' -or (Get-ListRow 't1' 'tweaks').Desc.Text -ne 'Now: Visible') { throw 'stale state' }
     Step-TweakQuery
     if ($Ui.TweakQuery) { throw 'read beside a run' }
     Wait-For { Clear-StoppedQueries; -not $Sync.StoppedQueries }
     $Ui.Running = $false
     Wait-For { Step-TweakQuery; -not $Ui.TweakQuery -and -not $Ui.TweaksDue }
-    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Now: hidden') { throw 'not read again' }
+    if ((Get-ListRow 't2' 'tweaks').Desc.Text -ne 'Now: Hidden') { throw 'not read again' }
     # A run without tweaks does not ask again; closing drops the query.
     Start-GuiPlan -Parameters @{ Plan = @(Step-Of 'script' (Get-ListRow 's1' 'scripts').Cb.Tag) }
     if ($Ui.TweaksDue) { throw 'a script run made it due' }
@@ -484,7 +494,7 @@ Check 'window-lists: an opened row explains the change, scripts run by their tic
     if ($row.Detail) { throw 'built before it is opened' }
     $row.Toggle.IsChecked = $true
     $text = @(Get-PanelTexts $row.Detail.Panel) -join '|'
-    foreach ($part in 'Does t2', 'Current state|Hidden', 'After the change|Visible',
+    foreach ($part in 'Does t2', "id: t2`n", 'Current state|Hidden', 'After the change|Visible',
                       "HKCU:\Software\ToolboxTest\t2`n  Value = 1", 'service FakeSvc: Disabled', 'task \Fake\Task: Disabled',
                       'script payloads/apply.ps1') {
         if (-not $text.Contains($part)) { throw "lacks $part : $text" }
@@ -498,7 +508,7 @@ Check 'window-lists: an opened row explains the change, scripts run by their tic
     if ($said -ne 's2:Second/High/Partly/Yes;s1:First/Low/Changes nothing/Not needed') { throw $said }
     $row = Get-ListRow 's1' 'scripts'
     $row.Toggle.IsChecked = $true
-    if ((@(Get-PanelTexts $row.Detail.Panel) -join '|') -ne 'script payloads/one.ps1' -or
+    if ((@(Get-PanelTexts $row.Detail.Panel) -join '|') -ne "id: s1`nscript payloads/one.ps1" -or
         -not $row.Detail.Technical.IsExpanded) { throw 'script details' }
     $row.Cb.IsChecked = $true
     if ((Get-Buttons 'BtnRunScripts', 'BtnScriptsNone') -ne 'Run 1, Clear selection') { throw 'run button' }
@@ -570,11 +580,171 @@ Check 'window-lists: language and theme switch keep ticks, order, filters, the p
         category = $Ui.CategoryBox.SelectedIndex -eq 1 -and $Ui.CategoryBox.Items[0].Content -ne 'All categories'
         panel    = $Ui.DetailId -eq 'gamma' -and $Ui.DetailPane.Visibility -eq 'Visible' -and -not (Get-DetailText).Contains('Dependencies')
         open     = $row.Toggle.IsChecked -and -not ((@(Get-PanelTexts $row.Detail.Panel) -join '|').Contains('Current state'))
-        texts    = (Get-ListRow 'gamma').State.Text -ne 'Not installed' -and $row.Desc.Text -ne 'Now: visible' -and
+        texts    = (Get-ListRow 'gamma').State.Text -ne 'Not installed' -and $row.Desc.Text -ne 'Now: Visible' -and
                    $Ui.BtnInstall.Content -ne 'Install 1'
         colour   = (Get-Colour $row.Desc.Foreground) -eq (Get-Argb $Palettes.light.Ok)
     }
     $bad = @($checks.Keys | Where-Object { -not $checks[$_] })
     if ($bad) { throw "lost: $($bad -join ', ')" }
+    $true
+}
+
+Check 'window-lists: the new version is readable at every width, and the columns line up' {
+    $Toolbox = New-ListSandbox
+    $long = @{
+        'Test.alpha' = @{ Current = '143.0.7499.170'; Available = '143.0.7499.193' }
+        'Test.beta'  = @{ Current = '2025.12.0.12345'; Available = '2026.1.0.12345' }
+        'Test.gamma' = @{ Current = '14.50.35719.0'; Available = '14.50.36231.0' }
+    }
+    foreach ($app in $Toolbox.Manifest.apps) { if ($long["Test.$($app.id)"]) { $app.installed = $true; $app.installedVersion = $long["Test.$($app.id)"].Current } }
+    $window = New-ListWindow
+    function Start-VersionQuery { }
+    Set-AvailableUpdates $long
+    $left = { param($Element) $Element.TranslatePoint((New-Object Windows.Point(0, 0)), $window.Content).X }
+    $bad = @()
+    foreach ($language in 'en', 'sk') {
+        Set-WindowLanguage $language
+        foreach ($case in @(@(960, ''), @(960, 'alpha'), @(960, '', 'peek'), @(960, 'alpha', 'peek'), @(1099, 'alpha', 'peek'),
+                            @(1100, ''), @(1100, 'alpha'), @(1224, 'alpha'), @(1280, ''), @(1280, 'alpha'))) {
+            $width = $case[0]
+            Close-Detail
+            Update-Navigation -Width $width
+            $Ui.NavPeek = $case.Count -gt 2
+            Update-Navigation -Width $width
+            if ($case[1]) { Open-Detail $case[1] }
+            foreach ($page in 'apps', 'updates') {
+                Show-Page $page
+                Save-WindowImage $window $width 640 (Join-Path $Toolbox.DataDir 'widths.png')
+                $where = "$language $page $($case -join ' ') $($Ui.AppLayout)"
+                foreach ($problem in Find-LayoutProblems $window) { $bad += "${where}: $problem" }
+                # The panel stands beside the list; nothing is behind it.
+                $edge = if ($case[1]) { & $left $Ui.DetailPane } else { $width }
+                foreach ($row in $Rows['apps']) {
+                    if ($row.Root.Visibility -ne 'Visible') { continue }
+                    $new = if ($row.Available.Visibility -eq 'Visible') { $row.Available } else { $row.Version }
+                    if (-not $new.Text.EndsWith($long["Test.$($row.Id)"].Available)) { $bad += "${where}: says $($new.Text)" }
+                    # Wrapped, but never inside a version.
+                    $lines = if ($Ui.AppLayout -in 'stacked', 'tight') { 2 } else { 1 }
+                    if ([Math]::Round($new.ActualHeight / ($new.FontSize * 1.33)) -ne $lines) { $bad += "${where}: $($row.Id) $($new.ActualHeight) high" }
+                    if ((& $left $new) + $new.ActualWidth -gt $edge) { $bad += "${where}: $($row.Id) is behind the panel" }
+                    if ($row.Title.ActualWidth -lt 100) { $bad += "${where}: $($row.Title.ActualWidth) for a name" }
+                    foreach ($pair in @(@($Ui.SortName, $row.Name), @($Ui.SortVersion, $row.Version), @($Ui.SortAvailable, $row.Available),
+                                        @($Ui.SortState, $row.State.Parent))) {
+                        if ($pair[0].Visibility -eq 'Visible' -and [Math]::Abs((& $left $pair[0]) - (& $left $pair[1])) -gt 1) {
+                            $bad += "${where}: $($pair[0].Name) at $(& $left $pair[0]), cell at $(& $left $pair[1])"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ($bad) { throw (@($bad | Select-Object -Unique -First 20) -join "`n") }
+    $true
+}
+
+Check 'window-lists: the state of a tweak keeps its spelling in the row and in the details' {
+    $Toolbox = New-ListSandbox
+    $states = @{ off = 'Home'; on = 'Ultimate Performance' }
+    $Toolbox.Manifest.tweaks[0].states = $states
+    $Toolbox.Manifest.tweaks[0].sk = @{ name = 'Uprava'; states = @{ off = 'Domov'; on = 'Ultimate Performance' } }
+    $window = New-ListWindow
+    $row = Get-ListRow 't1' 'tweaks'
+    $row.Toggle.IsChecked = $true
+    # state, row and details in English, row and details in Slovak
+    foreach ($case in @(@('on', 'Ultimate Performance', 'Ultimate Performance'), @('off', 'Home', 'Domov'),
+                        @('partly', 'Partly set', "Nastaven$([char]0x00E9) $([char]0x010D)iasto$([char]0x010D)ne"), @($null, 'Unknown', "Nezisten$([char]0x00E9)"))) {
+        $Ui.TweakStates = @{ t1 = $case[0] }
+        foreach ($language in 'en', 'sk') {
+            Set-WindowLanguage $language
+            Update-TweakList
+            $word = if ($language -eq 'en') { $case[1] } else { $case[2] }
+            $want = $(if ($language -eq 'en') { 'Now: ' } else { 'Teraz: ' }) + $word
+            if ($row.Desc.Text -cne $want) { throw "$language row: $($row.Desc.Text)" }
+            $shown = $row.Detail.Panel.Children[1].Children[0].Children[1].Text
+            if ($shown -cne $word) { throw "$language details: $shown" }
+        }
+    }
+    $true
+}
+
+Check 'window-lists: an id with a line break never reaches a command line' {
+    $Toolbox = New-ListSandbox
+    $window = New-ListWindow
+    $mock = @{ starts = 0 }
+    function Start-VersionQuery { $mock.starts++ }
+    $gamma = (Get-ListRow 'gamma').Cb.Tag
+    foreach ($bad in "Test.gamma`n", "Test.gamma`r`n", "`nTest.gamma", 'Test.gamma --override x') {
+        $gamma.install[0].id = $bad
+        Open-Detail 'gamma'
+        if ($mock.starts -or (Get-VersionWanted)) { throw "asked for '$bad'" }
+        Close-Detail
+    }
+    $gamma.install[0].id = 'Test.gamma'
+    Open-Detail 'gamma'
+    if ($mock.starts -ne 1) { throw 'a good id is not asked' }
+    @(ConvertTo-SettingValue 'favourites' @("beta`n", 'beta'))[0].Count -eq 1 -and $null -eq (ConvertTo-SettingValue 'theme' "dark`n")
+}
+
+Check 'window-lists: entries and categories follow the alphabet of the language, live and at start' {
+    $Toolbox = New-ListSandbox
+    $c = [string][char]0x010C; $s = [string][char]0x0160; $a = [string][char]0x00C1
+    # id, English, Slovak. In Slovak: Ano, Cesta, Cistenie, Dom, Hora, Chyba, Sum, with their accents.
+    $names = @(@('n1', 'Alpha', "${s}um"), @('n2', 'Bravo', 'Chyba'), @('n3', 'Charlie', "${c}istenie"), @('n4', 'Delta', 'Hora'),
+               @('n5', 'Echo', 'Dom'), @('n6', 'Foxtrot', 'Cesta'), @('n7', 'Golf', "${a}no"))
+    $make = {
+        param($Category)
+        foreach ($name in $names) {
+            @{ id = $name[0]; name = $name[1]; category = $Category; description = 'x'; risk = 'low'; restart = 'no'; reversible = 'no'
+               sk = @{ name = $name[2] } }
+        }
+    }
+    $Toolbox.Manifest.tweaks = @(& $make 'Privacy') + @(& $make 'Explorer' | ForEach-Object { $_.id = 'x' + $_.id; $_ })
+    $Toolbox.Manifest.scripts = @(& $make 'Backup')
+    $Toolbox.Manifest.apps = @(& $make 'Media') + @{ id = 'other'; name = 'Zulu'; category = 'Other'; sk = @{ name = 'A' } } +
+        @{ id = 'util'; name = 'Zz'; category = 'Utilities' } + @{ id = 'web'; name = 'Zzz'; category = 'Browsers' }
+    $texts = $Toolbox.Manifest.texts.sk.Clone()
+    $texts['Media'] = "${s}port"; $texts['Utilities'] = 'Hry'; $texts['Browsers'] = 'Chaty'; $texts['Other'] = 'Ahoj'
+    $Toolbox.Manifest.texts = @{ sk = $texts }
+    $english = 'n1 n2 n3 n4 n5 n6 n7'
+    $slovak = 'n7 n6 n3 n5 n4 n2 n1'
+    $order = {
+        param($Kind, $Card)
+        $children = if ($Kind -eq 'apps') { $Ui.AppsPanel.Children } else { @(Get-RowGroups $Rows[$Kind])[$Card].Card.Child.Children }
+        @(foreach ($child in $children) { ($Rows[$Kind] | Where-Object { $_.Root -eq $child }).Id }) -join ' '
+    }
+    $expect = {
+        param($When, $Want, $Apps, $Categories)
+        foreach ($case in @(@('tweaks', 0, $Want), @('tweaks', 1, ($Want -replace 'n', 'xn')), @('scripts', 0, $Want), @('apps', 0, $Apps))) {
+            $got = & $order $case[0] $case[1]
+            if ($got -ne $case[2]) { throw "$When $($case[0]): $got" }
+        }
+        $got = @($Ui.CategoryBox.Items | ForEach-Object { $_.Tag }) -join ','
+        if ($got -ne $Categories) { throw "$When categories: $got" }
+    }
+    $window = New-ListWindow
+    & $expect 'English' $english "$english other util web" ',Browsers,Media,Utilities,Other'
+
+    (Get-ListRow 'n2' 'tweaks').Cb.IsChecked = $true
+    (Get-ListRow 'n1' 'tweaks').Toggle.IsChecked = $true
+    (Get-ListRow 'n3').Cb.IsChecked = $true
+    $Ui.CategoryBox.SelectedItem = @($Ui.CategoryBox.Items | Where-Object { $_.Tag -eq 'Media' })[0]
+    Select-Item $Ui.SetLanguage 'sk'
+    & $expect 'Slovak' $slovak "other $slovak util web" ',Utilities,Browsers,Media,Other'
+    $opened = Get-ListRow 'n1' 'tweaks'
+    if ((@(Get-Checked 'tweaks' | ForEach-Object { $_.id }) -join ' ') -ne 'n2' -or -not (Get-ListRow 'n3').Cb.IsChecked -or
+        -not $opened.Toggle.IsChecked -or $opened.Root.Child.Children.Count -ne 2) { throw 'ticks or opened rows lost' }
+    if ($Ui.CategoryBox.SelectedItem.Tag -ne 'Media' -or (Get-ShownIds) -ne $slovak) { throw "category: $(Get-ShownIds)" }
+    # The rounded corners are where the first and last row are now.
+    if ((Get-ListRow 'n7' 'tweaks').Root.CornerRadius.TopLeft -ne 6 -or $opened.Root.CornerRadius.BottomLeft -ne 6 -or
+        $opened.Root.CornerRadius.TopLeft -ne 0) { throw 'corners' }
+    # What a run does, and in which order, does not depend on the language.
+    foreach ($row in $Rows['scripts']) { $row.Cb.IsChecked = $true }
+    if ((@(Get-ActionItems 'scripts' 'script' | ForEach-Object { $_.id }) -join ' ') -ne $english) { throw 'the order of a run changed' }
+    Select-Item $Ui.SetLanguage 'en'
+    & $expect 'English again' $english "$english other util web" ',Browsers,Media,Utilities,Other'
+
+    $Settings['language'] = 'sk'
+    $window = New-ToolboxWindow
+    & $expect 'Slovak at start' $slovak "other $slovak util web" ',Utilities,Browsers,Media,Other'
     $true
 }

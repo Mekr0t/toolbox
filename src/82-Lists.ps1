@@ -16,8 +16,8 @@ $AppRowXaml = @'
 <Border Style="{DynamicResource ListRow}">
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/>
-      <ColumnDefinition Width="110"/><ColumnDefinition Width="170"/>
+      <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/>
+      <ColumnDefinition Width="128"/><ColumnDefinition Width="170"/>
     </Grid.ColumnDefinitions>
     <CheckBox Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"/>
     <Button Grid.Column="1" Style="{DynamicResource NameButton}">
@@ -31,8 +31,8 @@ $AppRowXaml = @'
         </StackPanel>
       </DockPanel>
     </Button>
-    <TextBlock Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-    <TextBlock Grid.Column="3" Margin="0,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    <TextBlock Grid.Column="3" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
     <DockPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,12,0">
       <Viewbox DockPanel.Dock="Left" Width="15" Height="15" Margin="0,0,7,0"><Canvas Width="20" Height="20"><Path/></Canvas></Viewbox>
       <TextBlock TextTrimming="CharacterEllipsis"/>
@@ -55,10 +55,10 @@ $ItemRowXaml = @'
           </Grid.ColumnDefinitions>
           <Path Data="M 0,0 L 4,4 L 0,8" Stroke="{DynamicResource Muted}" StrokeThickness="1.3" Width="8" Height="9"
                 Margin="0,0,14,0" VerticalAlignment="Center"/>
-          <StackPanel Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center">
+          <WrapPanel Orientation="Vertical" Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center">
             <TextBlock FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock FontSize="13" TextWrapping="Wrap"/>
-          </StackPanel>
+          </WrapPanel>
           <DockPanel Grid.Column="2" VerticalAlignment="Center">
             <Viewbox DockPanel.Dock="Left" Width="15" Height="15" Margin="0,0,6,0"><Canvas Width="20" Height="20"><Path/></Canvas></Viewbox>
             <TextBlock FontSize="13" TextTrimming="CharacterEllipsis"/>
@@ -173,6 +173,51 @@ function Set-Glyph {
     $Path.SetResourceReference([Windows.Shapes.Shape]::FillProperty, $Colour)
 }
 
+# --- order -------------------------------------------------------------------
+
+function Get-NameKey {
+    # Two of these compare, character by character, as the names do in the
+    # alphabet of the window's language.
+    param([string] $Name)
+    $compare = [Globalization.CultureInfo]::GetCultureInfo($TextState.Language).CompareInfo
+    [BitConverter]::ToString($compare.GetSortKey($Name, [Globalization.CompareOptions]::IgnoreCase).KeyData)
+}
+
+function Set-PanelOrder {
+    # Puts the elements into the order of their keys. They are moved, not made
+    # again: ticks and opened rows stay as they are.
+    param($Children, [object[]] $Elements, [string[]] $Keys, [bool] $Down)
+    if (-not $Elements) { return }
+    $order = [object[]]$Elements.Clone()
+    [Array]::Sort([Array]$Keys.Clone(), [Array]$order, [Collections.IComparer][StringComparer]::OrdinalIgnoreCase)
+    if ($Down) { [Array]::Reverse($order) }
+    for ($i = 0; $i -lt $order.Count; $i++) {
+        $at = $Children.IndexOf($order[$i])
+        if ($at -eq $i) { continue }
+        $Children.RemoveAt($at)
+        $Children.Insert($i, $order[$i])
+    }
+}
+
+function Get-RowGroups {
+    # The cards that hold these rows, each once.
+    param([object[]] $List)
+    $seen = @{}
+    foreach ($row in $List) {
+        if (-not $seen[$row.Group.Category]) { $seen[$row.Group.Category] = $true; $row.Group }
+    }
+}
+
+function Update-ItemOrder {
+    # Tweaks and scripts, inside each card. $Rows keeps the order of the English
+    # names, so a run does the same in every language.
+    param([string] $Kind)
+    foreach ($group in @(Get-RowGroups $Rows[$Kind])) {
+        $list = @($Rows[$Kind] | Where-Object { $_.Group -eq $group })
+        Set-PanelOrder $group.Card.Child.Children @($list | ForEach-Object { $_.Root }) @($list | ForEach-Object { Get-NameKey $_.Title.Text })
+    }
+}
+
 # --- building ----------------------------------------------------------------
 
 function Read-RowXaml {
@@ -206,6 +251,7 @@ function Build-AppList {
         $row
     })
     $Rows['apps'] = $built
+    Set-PanelOrder $Panel.Children @($built | ForEach-Object { $_.Root }) @($built | ForEach-Object { Get-NameKey $_.Title.Text })
 }
 
 function Set-RowIcons {
@@ -279,6 +325,7 @@ function Build-ItemList {
         }
     })
     $Rows[$Kind] = $built
+    Update-ItemOrder $Kind
 }
 
 function Build-Panel {
@@ -342,21 +389,24 @@ function Get-TweakStateName {
     if ($state -in 'on', 'off', 'partly') { $state } else { 'unknown' }
 }
 
-function Get-TweakNowText {
-    # "Now: ..." of a row.
+function Get-TweakStateWord {
+    # The state of a tweak right now. The catalog's words stay as written: some
+    # are names, such as "Ultimate Performance" or the page "Home".
     param([hashtable] $Item)
     $state = Get-TweakStateName ([string]$Item['id'])
     switch ($state) {
         'checking' { Get-Text 'Checking' }
-        'unknown'  { Get-Text 'Now: unknown' }
-        'partly'   { Get-Text 'Now: partly set' }
-        default {
-            $word = Get-TweakStateText $Item $state
-            # "This PC" reads better as "this PC" in a sentence; "USB" stays.
-            if ($word.Length -gt 1 -and -not [char]::IsUpper($word[1])) { $word = $word.Substring(0, 1).ToLower() + $word.Substring(1) }
-            Get-Text 'Now: {0}' $word
-        }
+        'unknown'  { Get-Text 'Unknown' }
+        'partly'   { Get-Text 'Partly set' }
+        default    { Get-TweakStateText $Item $state }
     }
+}
+
+function Get-TweakNowText {
+    # "Now: ..." of a row.
+    param([hashtable] $Item)
+    $word = Get-TweakStateWord $Item
+    if ((Get-TweakStateName ([string]$Item['id'])) -eq 'checking') { $word } else { Get-Text 'Now: {0}' $word }
 }
 
 function Get-RiskText {
@@ -398,6 +448,8 @@ function Set-RowText {
     if (-not $Row.Kind) {
         $Row.Desc.Text = Get-ItemText $item 'description'
         $Row.Desc.Visibility = if ($Row.Desc.Text -and -not $compact) { 'Visible' } else { 'Collapsed' }
+        # Both may be trimmed, and a compact row has no description at all.
+        $Row.Name.ToolTip = ($name, $Row.Desc.Text -join "`n").Trim()
         $Row.Root.MinHeight = if ($compact) { 34 } else { 50 }
         return
     }
@@ -408,7 +460,8 @@ function Set-RowText {
     $Row.Reversible.Text = Get-ReversibleText $item $Row.Kind
     $Row.Restart.Text = Get-RestartText ([string]$item['restart'])
 
-    # A compact row has one line: the state of a tweak moves beside the name.
+    # A compact row has one line: the state of a tweak moves beside the name,
+    # or stays under it when there is no room.
     $Row.Lines.Orientation = if ($compact) { 'Horizontal' } else { 'Vertical' }
     $Row.Desc.Margin = if ($compact) { '12,1,0,0' } else { '0' }
     if ($Row.Kind -eq 'tweaks') {
@@ -428,9 +481,21 @@ function Set-RowText {
     if ($Row.Detail) { Set-RowDetail $Row }
 }
 
-function Test-CompactColumns {
-    # Without room for the Available column the version shows "old -> new".
-    [bool]($Ui.Narrow -or $Ui.DetailId)
+# Widths of the version, available and state columns, for the room there is.
+# 'full' is also written in the XAML of the header and of a row.
+$AppColumns = @{
+    full    = 128, 128, 170
+    line    = 240, 0, 150    # "old -> new" on one line, without the Available column
+    stacked = 125, 0, 145    # the same on two lines
+    tight   = 125, 0, 34     # and only the icon of the state
+}
+
+function Get-AppLayout {
+    # -> the layout that leaves the names enough room.
+    if (-not $Ui.Narrow -and -not $Ui.DetailId) { return 'full' }
+    $room = $Ui.Width - $Ui.NavColumn.Width.Value - 73   # the boxes, the scroll bar and a border
+    if ($Ui.DetailId) { $room -= $Ui.DetailPane.Width }
+    if ($room -ge 590) { 'line' } elseif ($room -ge 450) { 'stacked' } else { 'tight' }
 }
 
 function Set-RowState {
@@ -440,32 +505,33 @@ function Set-RowState {
     $dash = [string][char]0x2014
     $version = if ($info.Version) { $info.Version } else { $dash }
     $available = if ($info.Available) { $info.Available } else { $dash }
-    if ((Test-CompactColumns) -and $info.Available) { $version = '{0} {1} {2}' -f $version, [char]0x2192, $info.Available }
+    $small = $Ui.AppLayout -and $Ui.AppLayout -ne 'full'
+    # The no-break space keeps the arrow with the new version on a second line.
+    if ($small -and $info.Available) { $version = '{0} {1}{2}{3}' -f $version, [char]0x2192, [char]0x00A0, $info.Available }
     $Row.Version.Text = $version
     $Row.Version.ToolTip = if ($info.Version) { $version }
     $Row.Available.Text = $available
-    $Row.Available.Visibility = if (Test-CompactColumns) { 'Collapsed' } else { 'Visible' }
+    $Row.Available.Visibility = if ($small) { 'Collapsed' } else { 'Visible' }
     Set-ColourKey $Row.Available $(if ($info.Available) { 'Amber' } else { 'Muted' })
     $Row.State.Text = $info.State
+    $Row.State.Visibility = if ($Ui.AppLayout -eq 'tight') { 'Collapsed' } else { 'Visible' }
     Set-ColourKey $Row.State $info.Colour
     Set-Glyph $Row.StateIcon $info.Icon $info.Colour
     [Windows.Automation.AutomationProperties]::SetName($Row.Name, ('{0}, {1}' -f $Row.Title.Text, $info.State))
 }
 
 function Set-AppColumns {
-    # With the detail panel open or in a narrow window the Available column goes.
+    # After the room for the list changed: the window, the sidebar or the panel.
     if (-not $Ui.AppHead) { return }
-    $small = Test-CompactColumns
-    $version = New-Object Windows.GridLength($(if ($small) { 165 } else { 120 }))
-    $available = New-Object Windows.GridLength($(if ($small) { 0 } else { 110 }))
-    $state = New-Object Windows.GridLength($(if ($small) { 150 } else { 170 }))
+    $layout = Get-AppLayout
+    if ($layout -eq $Ui.AppLayout) { return }
+    $Ui.AppLayout = $layout
+    $widths = @($AppColumns[$layout] | ForEach-Object { New-Object Windows.GridLength($_) })
     foreach ($grid in @($Ui.AppHead) + @($Rows['apps'] | ForEach-Object { $_.Grid })) {
-        $columns = $grid.ColumnDefinitions
-        $columns[2].Width = $version
-        $columns[3].Width = $available
-        $columns[4].Width = $state
+        for ($i = 0; $i -lt 3; $i++) { $grid.ColumnDefinitions[$i + 2].Width = $widths[$i] }
     }
-    $Ui.SortAvailable.Visibility = if ($small) { 'Collapsed' } else { 'Visible' }
+    $Ui.SortAvailable.Visibility = if ($layout -eq 'full') { 'Visible' } else { 'Collapsed' }
+    $Ui.SortState.Visibility = if ($layout -eq 'tight') { 'Collapsed' } else { 'Visible' }
     foreach ($row in $Rows['apps']) { Set-RowState $row }
 }
 
@@ -493,18 +559,9 @@ function Update-AppOrder {
                 'state'     { [string]$info.Rank }
             }
         }
-        $keys[$i] = $first + [char]1 + $row.Title.Text
+        $keys[$i] = $first + [char]1 + (Get-NameKey $row.Title.Text)
     }
-    $order = [object[]]$list.Clone()
-    [Array]::Sort([Array]$keys, [Array]$order, [Collections.IComparer][StringComparer]::OrdinalIgnoreCase)
-    if ($Ui.SortDown) { [Array]::Reverse($order) }
-    $panel = $Ui.AppsPanel.Children
-    for ($i = 0; $i -lt $order.Count; $i++) {
-        $at = $panel.IndexOf($order[$i].Root)
-        if ($at -eq $i) { continue }
-        $panel.RemoveAt($at)
-        $panel.Insert($i, $order[$i].Root)
-    }
+    Set-PanelOrder $Ui.AppsPanel.Children @($list | ForEach-Object { $_.Root }) $keys ([bool]$Ui.SortDown)
 }
 
 function Update-SortHeaders {
@@ -565,25 +622,20 @@ function Test-ItemShown {
 }
 
 function Set-GroupShape {
-    # Cards without a visible row disappear; the rounded corners follow the rows.
+    # Cards without a visible row disappear; the rounded corners follow the rows
+    # in the order on screen.
     param([object[]] $List)
-    $first = @{}
-    $last = @{}
-    foreach ($row in $List) {
-        if ($row.Root.Visibility -ne 'Visible') { continue }
-        $key = $row.Group.Category
-        if (-not $first[$key]) { $first[$key] = $row }
-        $last[$key] = $row
-    }
-    foreach ($row in $List) {
-        $key = $row.Group.Category
-        $shown = if ($first[$key]) { 'Visible' } else { 'Collapsed' }
-        $row.Group.Head.Visibility = $shown
-        $row.Group.Card.Visibility = $shown
-        $top = if ($first[$key] -eq $row) { 6 } else { 0 }
-        $bottom = if ($last[$key] -eq $row) { 6 } else { 0 }
-        $row.Root.CornerRadius = New-Object Windows.CornerRadius($top, $top, $bottom, $bottom)
-        $row.Root.BorderThickness = New-Object Windows.Thickness(0, $(if ($top) { 0 } else { 1 }), 0, 0)
+    foreach ($group in @(Get-RowGroups $List)) {
+        $roots = @($group.Card.Child.Children | Where-Object { $_.Visibility -eq 'Visible' })
+        $shown = if ($roots.Count) { 'Visible' } else { 'Collapsed' }
+        $group.Head.Visibility = $shown
+        $group.Card.Visibility = $shown
+        for ($i = 0; $i -lt $roots.Count; $i++) {
+            $top = if ($i -eq 0) { 6 } else { 0 }
+            $bottom = if ($i -eq $roots.Count - 1) { 6 } else { 0 }
+            $roots[$i].CornerRadius = New-Object Windows.CornerRadius($top, $top, $bottom, $bottom)
+            $roots[$i].BorderThickness = New-Object Windows.Thickness(0, $(if ($top) { 0 } else { 1 }), 0, 0)
+        }
     }
 }
 
@@ -633,19 +685,27 @@ function Get-Checked {
     @($Rows[$Kind] | Where-Object { $_.Cb.IsChecked } | ForEach-Object { $_.Cb.Tag })
 }
 
+function Test-OnPage {
+    # The Updates page lists only some of the apps. What it says and does about
+    # ticks is about those; a search or filter hides rows but not their ticks.
+    param([string] $Kind, [hashtable] $Item)
+    $Kind -ne 'apps' -or $Ui.Page -ne 'updates' -or [bool]$Item['update']
+}
+
+function Get-PageChecked {
+    param([string] $Kind)
+    @(Get-Checked $Kind | Where-Object { Test-OnPage $Kind $_ })
+}
+
 function Get-UpdatableApps {
     @($Rows['apps'] | ForEach-Object { $_.Cb.Tag } | Where-Object { $_['update'] })
 }
 
 function Get-ActionItems {
-    # The ticked entries an action applies to. On the Updates page only the apps
-    # it shows count, so nothing out of sight is removed from there.
+    # The ticked entries of the page that an action applies to.
     param([string] $Kind, [string] $Action)
-    $ticked = @(Get-Checked $Kind)
-    if ($Kind -eq 'apps') {
-        if ($Ui.Page -eq 'updates') { $ticked = @($ticked | Where-Object { $_['update'] }) }
-        return @($ticked | Where-Object { @(Get-AppActions $_) -contains $Action })
-    }
+    $ticked = @(Get-PageChecked $Kind)
+    if ($Kind -eq 'apps') { return @($ticked | Where-Object { @(Get-AppActions $_) -contains $Action }) }
     if ($Action -eq 'tweak') { return @($ticked | Where-Object { (Get-TweakStateName ([string]$_['id'])) -ne 'on' }) }
     if ($Action -eq 'untweak') { return @($ticked | Where-Object { (Get-TweakStateName ([string]$_['id'])) -ne 'off' }) }
     $ticked
@@ -664,10 +724,8 @@ function Update-SelectionLines {
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
         $count = $Ui[$kind.Substring(0, 1).ToUpper() + $kind.Substring(1) + 'Count']
         if (-not $count) { continue }
-        $items = @(Get-Checked $kind)
-        $any[$kind] = $items.Count
-        if ($kind -eq 'apps' -and $Ui.Page -eq 'updates') { $items = @($items | Where-Object { $_['update'] }) }
-        $ticked = $items.Count
+        $ticked = @(Get-PageChecked $kind).Count
+        $any[$kind] = $ticked
         $count.Text = if ($ticked) { Get-Text 'Selected {0}:' $ticked }
                       else { Get-Text 'Showing {0}' @($Rows[$kind] | Where-Object { $_.Root.Visibility -eq 'Visible' }).Count }
     }
@@ -685,9 +743,9 @@ function Update-SelectionLines {
     $n = if ($any.scripts) { @(Get-ActionItems 'scripts' 'script').Count } else { 0 }
     Set-ActionButton $Ui.BtnRunScripts $n (Get-Text 'Run {0}' $n)
     foreach ($entry in @(@('BtnAppsNone', 'apps'), @('BtnTweaksNone', 'tweaks'), @('BtnScriptsNone', 'scripts'))) {
-        $Ui[$entry[0]].Visibility = if (@(Get-Checked $entry[1]).Count) { 'Visible' } else { 'Collapsed' }
+        $Ui[$entry[0]].Visibility = if ($any[$entry[1]]) { 'Visible' } else { 'Collapsed' }
     }
-    $all = if ($Ui.Page -eq 'updates' -and -not @(Get-Checked 'apps' | Where-Object { $_['update'] }).Count) { @(Get-UpdatableApps).Count } else { 0 }
+    $all = if ($Ui.Page -eq 'updates' -and -not $any.apps) { @(Get-UpdatableApps).Count } else { 0 }
     Set-ActionButton $Ui.BtnUpdateAll $all (Get-Text 'Update all ({0})' $all)
 
     $shown = @($Rows['apps'] | Where-Object { $_.Root.Visibility -eq 'Visible' })
@@ -722,8 +780,9 @@ function Set-Ticks {
 }
 
 function Clear-Checked {
+    # Those of the page, as "Clear selection" stands beside their number.
     param([string] $Kind)
-    Set-Ticks $Rows[$Kind] { $false }
+    Set-Ticks @($Rows[$Kind] | Where-Object { Test-OnPage $Kind $_.Cb.Tag }) { $false }
 }
 
 function Set-AllShown {
@@ -751,9 +810,10 @@ function Start-Selection {
 # --- tweak and script details ------------------------------------------------
 
 function Get-TechnicalText {
-    # What an entry changes, spelled out.
+    # The id, which a run without the window needs, and what the entry changes.
     param([hashtable] $Item)
     $lines = @(
+        "id: $($Item['id'])"
         foreach ($entry in @(Get-ItemProp $Item 'registry' @())) {
             if (-not $entry) { continue }
             $name = [string]$entry['name']
@@ -798,15 +858,9 @@ function Set-RowDetail {
         [void]$panel.Children.Add($description)
 
         $state = Get-TweakStateName $Row.Id
-        $now = switch ($state) {
-            'checking' { Get-Text 'Checking' }
-            'unknown'  { Get-Text 'unknown' }
-            'partly'   { Get-Text 'partly set' }
-            default    { Get-TweakStateText $item $state }
-        }
         $fields = New-Object Windows.Controls.Primitives.UniformGrid
         $fields.Columns = 2
-        [void]$fields.Children.Add((New-Field (Get-Text 'Current state') $now))
+        [void]$fields.Children.Add((New-Field (Get-Text 'Current state') (Get-TweakStateWord $item)))
         [void]$fields.Children.Add((New-Field (Get-Text 'After the change') (Get-TweakStateText $item $(if ($state -eq 'on') { 'off' } else { 'on' }))))
         [void]$panel.Children.Add($fields)
     }
@@ -843,13 +897,14 @@ function Set-RowOpen {
 # --- filters -----------------------------------------------------------------
 
 function Update-CategoryList {
-    # "All categories" first, then the categories of the apps as A to Z.
+    # "All categories" first, then the categories of the apps as A to Z in the
+    # language of the window, "Other" last.
     if (-not $Ui.CategoryBox) { return }
     $box = $Ui.CategoryBox
     if (-not $box.Items.Count) {
         $names = @($Rows['apps'] | ForEach-Object { [string]$_.Cb.Tag['category'] } |
             Where-Object { $_ -and $_ -ne 'Debloat' } | Sort-Object -Unique)
-        foreach ($name in @('') + @($names | Where-Object { $_ -ne 'Other' }) + @($names | Where-Object { $_ -eq 'Other' })) {
+        foreach ($name in @('') + $names) {
             $item = New-Object Windows.Controls.ComboBoxItem
             $item.Tag = $name
             [void]$box.Items.Add($item)
@@ -857,9 +912,13 @@ function Update-CategoryList {
     }
     foreach ($item in $box.Items) { $item.Content = if ($item.Tag) { Get-Text $item.Tag } else { Get-Text 'All categories' } }
     # A closed combo box keeps showing the old text until it is selected again.
-    $index = [Math]::Max($box.SelectedIndex, 0)
+    $chosen = $box.SelectedItem
     $box.SelectedIndex = -1
-    $box.SelectedIndex = $index
+    $items = @($box.Items)
+    Set-PanelOrder $box.Items $items @($items | ForEach-Object {
+        $(if (-not $_.Tag) { '0' } elseif ($_.Tag -eq 'Other') { '2' } else { '1' }) + (Get-NameKey $_.Content)
+    })
+    if ($chosen) { $box.SelectedItem = $chosen } else { $box.SelectedIndex = 0 }
 }
 
 function Update-ListTexts {
@@ -875,6 +934,7 @@ function Update-ListTexts {
     Update-CategoryList
     Update-SortHeaders
     Update-AppOrder
+    foreach ($kind in 'tweaks', 'scripts') { Update-ItemOrder $kind }
     Update-Counts
     Update-Filter
     Update-Detail

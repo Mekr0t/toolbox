@@ -294,17 +294,42 @@ Check 'window: the size is saved and restored within limits' {
     (New-ToolboxWindow).WindowState -eq 'Maximized'
 }
 
+$TextWidths = @{}
+
+function Get-FullWidth {
+    # How wide a text is when nothing limits it.
+    param($Block)
+    $key = '{0}|{1}|{2}|{3}' -f $Block.Text, $Block.FontSize, $Block.FontWeight, $Block.FontFamily
+    if (-not $TextWidths.ContainsKey($key)) {
+        $copy = New-Object Windows.Controls.TextBlock
+        [Windows.Media.TextOptions]::SetTextFormattingMode($copy, [Windows.Media.TextOptions]::GetTextFormattingMode($Block))
+        foreach ($name in 'Text', 'FontSize', 'FontWeight', 'FontFamily') { $copy.$name = $Block.$name }
+        $copy.Measure((New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+        $TextWidths[$key] = $copy.DesiredSize.Width
+    }
+    $TextWidths[$key]
+}
+
+function Test-TrimAllowed {
+    # Names and descriptions of rows may be cut, with an ellipsis and a tooltip.
+    param($Block)
+    $own = @(foreach ($kind in 'apps', 'tweaks', 'scripts') { foreach ($row in $Rows[$kind]) { $row.Title; $row.Desc } })
+    if ($own -notcontains $Block -or $Block.TextTrimming -eq 'None') { return $false }
+    for ($up = $Block; $up; $up = [Windows.Media.VisualTreeHelper]::GetParent($up)) {
+        if ($up -is [Windows.FrameworkElement] -and $up.ToolTip -is [string] -and $up.ToolTip.Contains($Block.Text)) { return $true }
+    }
+    $false
+}
+
 function Find-LayoutProblems {
-    # Controls and texts that are cut off, outside the window or on each other.
-    # What a scroll viewer has scrolled out of sight does not count.
+    # Controls and texts that are cut off, trimmed, outside the window or on each
+    # other. What a scroll viewer has scrolled out of sight does not count.
     param($Window)
     $root = $Window.Content
     $all = New-Object Collections.ArrayList
     $problems = @()
     $stack = New-Object Collections.Stack
-    $stack.Push(@{ Node = $root; Inside = $false; Over = $false })
-    # In a narrow window the detail panel lies over the list on purpose.
-    $overlay = if ($Ui.Narrow -and $Ui.DetailId) { $Ui.DetailPane }
+    $stack.Push(@{ Node = $root; Inside = $false })
     while ($stack.Count) {
         $item = $stack.Pop()
         $node = $item.Node
@@ -330,20 +355,20 @@ function Find-LayoutProblems {
                 $up = [Windows.Media.VisualTreeHelper]::GetParent($up)
             }
             if (-not $seen.IsEmpty -and $seen.Height -gt 1) {
+                if ($text -and $node.TextWrapping -eq 'NoWrap' -and (Get-FullWidth $node) -gt $node.RenderSize.Width + 1 -and
+                    -not (Test-TrimAllowed $node)) { $problems += "$name is trimmed" }
                 if ($seen.Left -lt -1 -or $seen.Top -lt -1 -or $seen.Right -gt $root.ActualWidth + 1 -or
                     $seen.Bottom -gt $root.ActualHeight + 1) { $problems += "$name is outside the window" }
-                if (-not $item.Inside -and $node.Name -ne 'SearchHint') { [void]$all.Add(@{ Name = $name; Box = $seen; Over = $item.Over }) }
+                if (-not $item.Inside -and $node.Name -ne 'SearchHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
             }
         }
         $inside = $item.Inside -or $control
-        $over = $item.Over -or ($overlay -and $node -eq $overlay)
         for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node); $i++) {
-            $stack.Push(@{ Node = [Windows.Media.VisualTreeHelper]::GetChild($node, $i); Inside = $inside; Over = $over })
+            $stack.Push(@{ Node = [Windows.Media.VisualTreeHelper]::GetChild($node, $i); Inside = $inside })
         }
     }
     for ($i = 0; $i -lt $all.Count; $i++) {
         for ($j = $i + 1; $j -lt $all.Count; $j++) {
-            if ($all[$i].Over -ne $all[$j].Over) { continue }
             $both = [Windows.Rect]::Intersect($all[$i].Box, $all[$j].Box)
             if (-not $both.IsEmpty -and $both.Width -gt 1.5 -and $both.Height -gt 1.5) { $problems += "$($all[$i].Name) overlaps $($all[$j].Name)" }
         }
@@ -379,18 +404,60 @@ Check 'window: the taskbar identity can be set' {
     $null -ne $type -and $null -ne $type.GetMethod('SetCurrentProcessExplicitAppUserModelID', [Reflection.BindingFlags]'Static, NonPublic, Public')
 }
 
+# Real versions, as long as they get.
+$LongUpdates = @{
+    '7zip.7zip'           = @{ Current = '14.50.35719.0'; Available = '14.50.36231.0' }
+    'Bitwarden.Bitwarden' = @{ Current = '2025.12.0.12345'; Available = '2026.1.0.12345' }
+    'Brave.Brave'         = @{ Current = '143.0.7499.170'; Available = '143.0.7499.193' }
+    'Git.Git'             = @{ Current = '2.54.0'; Available = '2.56.1.2' }
+}
+
+Check 'window: the layout check reports trimmed text' {
+    $Toolbox = New-ShownWindow
+    $window = New-TestWindow
+    Set-AvailableUpdates $LongUpdates
+    $row = @($Rows['apps'] | Where-Object { $_.Id -eq 'brave' })[0]
+    $look = {
+        Save-WindowImage $window 960 640 (Join-Path $Toolbox.DataDir 'trim.png')
+        @(Find-LayoutProblems $window | Where-Object { $_ -match 'is trimmed$|is clipped' }) -join ';'
+    }
+    if (& $look) { throw "at start: $(& $look)" }
+    # The column as it was before: too narrow for "old -> new" on one line.
+    $row.Version.TextWrapping = 'NoWrap'
+    $row.Version.TextTrimming = 'CharacterEllipsis'
+    $row.Grid.ColumnDefinitions[2].Width = New-Object Windows.GridLength(165)
+    if ((& $look) -notmatch '143\.0\.7499\.193') { throw 'a trimmed version is not reported' }
+    $row.Version.TextWrapping = 'Wrap'
+    $row.State.Text = 'A state that is much too long for its column'
+    if ((& $look) -notmatch 'A state that') { throw 'a trimmed state is not reported' }
+    $row.State.Text = 'x'
+    # A name may be trimmed, but not without a tooltip that has all of it.
+    $row.Title.Text = 'A name ' * 40
+    if ((& $look) -notmatch 'A name') { throw 'a trimmed name without its tooltip is not reported' }
+    $row.Name.ToolTip = $row.Title.Text
+    if (& $look) { throw "a name with a tooltip: $(& $look)" }
+    $Ui.BtnLists.Width = 40
+    (& $look) -match 'Presets and lists'
+}
+
 Check 'window: every page renders uncut at both sizes, themes and languages' {
     $Toolbox = New-ShownWindow
-    foreach ($app in $Toolbox.Manifest.apps) { $app.installed = $app.id -in '7zip', 'git', 'brave', 'bitwarden'; $app.installedVersion = '26.03' }
+    foreach ($app in $Toolbox.Manifest.apps) { $app.installed = $app.id -in '7zip', 'git', 'brave', 'bitwarden', 'discord'; $app.installedVersion = '26.03' }
+    foreach ($app in $Toolbox.Manifest.apps) {
+        $update = $LongUpdates[[string](Get-AppWingetId $app)]
+        if ($update) { $app.installedVersion = $update.Current }
+    }
     $window = New-TestWindow
-    Set-AvailableUpdates @{ 'Mozilla.Firefox' = @{ Current = '155.0'; Available = '156.0.1' }; 'Git.Git' = @{ Current = '2.54.0'; Available = '2.56.1.2' } }
+    Set-AvailableUpdates $LongUpdates
     $Ui.TweakStates = @{}
     $n = 0
     foreach ($tweak in $Toolbox.Manifest.tweaks) { $Ui.TweakStates[$tweak.id] = @('on', 'off', 'partly', $null)[$n++ % 4] }
+    $Ui.TweakStates['ultimate-power-plan'] = 'on'   # the longest word
     Update-TweakList
     Update-PageHeader
     $Ui.RestartPending.Visibility = 'Visible'
-    $Rows['apps'][1].Cb.IsChecked = $true
+    # One to install, one to update: every button is there.
+    foreach ($row in $Rows['apps']) { $row.Cb.IsChecked = $row.Id -in 'brave', 'bruno' }
     $Rows['tweaks'][0].Cb.IsChecked = $true
     $Rows['tweaks'][0].Toggle.IsChecked = $true
     $Rows['scripts'][0].Toggle.IsChecked = $true
@@ -425,9 +492,10 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
         foreach ($theme in 'dark', 'light') {
             Set-WindowTheme $theme
             foreach ($size in @(960, 640), @(1280, 800)) {
-                foreach ($view in 'apps', 'detail', 'updates', 'updates-detail', 'tweaks', 'scripts', 'history', 'settings', 'log') {
+                foreach ($view in 'apps', 'preinstalled', 'detail', 'updates', 'updates-detail', 'tweaks', 'scripts', 'history', 'settings', 'log') {
                     Close-Detail
-                    Show-Page $(if ($view -in 'log', 'detail') { 'apps' } else { $view -replace '-detail$' })
+                    Show-Page $(if ($view -in 'log', 'detail', 'preinstalled') { 'apps' } else { $view -replace '-detail$' })
+                    $Ui[$(if ($view -eq 'preinstalled') { 'ChipPreinstalled' } else { 'ChipAll' })].IsChecked = $true
                     Set-LogPanel ($view -eq 'log')
                     Update-Navigation -Width $size[0]
                     if ($view -match 'detail') { Open-Detail 'git' }
@@ -436,6 +504,23 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
                     if ((Get-Item -LiteralPath $path).Length -lt 10000) { throw "empty image $path" }
                     foreach ($problem in Find-LayoutProblems $window) { $bad += "$view $language $($size[0]): $problem" }
                 }
+            }
+        }
+    }
+    # Compact rows, in the smallest window with the sidebar closed and open.
+    Close-Detail
+    Set-LogPanel $false
+    $Ui.ChipAll.IsChecked = $true
+    $Ui.SetCompact.IsChecked = $true
+    foreach ($language in 'en', 'sk') {
+        Set-WindowLanguage $language
+        foreach ($peek in $false, $true) {
+            $Ui.NavPeek = $peek
+            foreach ($view in 'apps', 'tweaks', 'scripts') {
+                Show-Page $view
+                Update-Navigation -Width 960
+                Save-WindowImage $window 960 640 (Join-Path $shots "window-$view-compact-$language-960-$peek.png")
+                foreach ($problem in Find-LayoutProblems $window) { $bad += "$view compact $language ${peek}: $problem" }
             }
         }
     }

@@ -32,7 +32,7 @@ function Get-VersionWanted {
     if (-not $app -or $app['installed'] -or $app['update'] -or (Test-Debloat $app)) { return }
     $id = Get-AppWingetId $app
     # It becomes part of a command line.
-    if ($id -cmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' -and -not $Ui.Versions.ContainsKey($id) -and $Ui.VersionFailed -ne $id) { $id }
+    if ($id -cmatch '\A[A-Za-z0-9][A-Za-z0-9.+_-]*\z' -and -not $Ui.Versions.ContainsKey($id) -and $Ui.VersionFailed -ne $id) { $id }
 }
 
 function Stop-VersionQuery {
@@ -159,6 +159,8 @@ function Get-DetailFields {
     })
     $text = if ($needs) { Get-Text '{0}, added automatically' ($needs -join ', ') } else { Get-Text 'None' }
     , @((Get-Text 'Dependencies'), $text)
+    # What TOOLBOX_APPS takes.
+    , @((Get-Text 'ID'), [string]$App['id'])
 }
 
 function Get-WebLink {
@@ -310,14 +312,6 @@ function Update-Detail {
     }
 }
 
-function Set-DetailPlacement {
-    # Beside the list, or over it in a narrow window.
-    if (-not $Ui.DetailPane) { return }
-    $over = [bool]$Ui.Narrow
-    [Windows.Controls.Grid]::SetColumn($Ui.DetailPane, $(if ($over) { 0 } else { 1 }))
-    [Windows.Controls.Grid]::SetColumnSpan($Ui.DetailPane, $(if ($over) { 2 } else { 1 }))
-}
-
 function Open-Detail {
     # The name of a row opens the panel; the open one closes it again.
     param([string] $Id)
@@ -325,7 +319,6 @@ function Open-Detail {
     $Ui.DetailId = $Id
     $Ui.VersionFailed = $null
     $Ui.DetailPane.Visibility = 'Visible'
-    Set-DetailPlacement
     Set-AppColumns
     Update-Counts
     Step-VersionQuery

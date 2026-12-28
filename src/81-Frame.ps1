@@ -91,9 +91,9 @@ function Update-Navigation {
     # the window stays narrow. Otherwise the setting decides.
     param([double] $Width = $Ui.Root.ActualWidth)
     if ($Width -le 0) { $Width = $Ui.Window.Width }
+    $Ui.Width = $Width
     $narrow = $Width -lt 1100
-    $changed = $narrow -ne $Ui.Narrow
-    if ($changed) { $Ui.Narrow = $narrow; $Ui.NavPeek = $false }
+    if ($narrow -ne $Ui.Narrow) { $Ui.Narrow = $narrow; $Ui.NavPeek = $false }
     $open = if ($narrow) { [bool]$Ui.NavPeek } else { $Settings['navOpen'] }
     $Ui.NavOpen = $open
     $Ui.NavColumn.Width = New-Object Windows.GridLength($(if ($open) { 232 } else { 56 }))
@@ -110,7 +110,7 @@ function Update-Navigation {
         $Ui[$name].ToolTip = if (-not $open) { $text.Text }
     }
     Update-Badge
-    if ($changed) { Set-DetailPlacement; Set-AppColumns }
+    Set-AppColumns
     $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
 }

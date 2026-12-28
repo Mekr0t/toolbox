@@ -453,6 +453,7 @@ function New-ToolboxWindow {
     $Ui.Versions = @{}
     $Ui.Page = 'apps'
     $Ui.Narrow = $false
+    $Ui.AppLayout = 'full'
     Update-CategoryList
     Update-SortHeaders
 

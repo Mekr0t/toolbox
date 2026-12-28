@@ -200,8 +200,8 @@ $XamlPages = @'
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,1">
                       <Grid x:Name="AppHead" Margin="0,0,12,0">
                       <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/>
-                        <ColumnDefinition Width="110"/><ColumnDefinition Width="170"/>
+                        <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/>
+                        <ColumnDefinition Width="128"/><ColumnDefinition Width="170"/>
                       </Grid.ColumnDefinitions>
                         <CheckBox x:Name="AppsAll" Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                                   AutomationProperties.Name="Select all shown" ToolTip="Select all shown"/>
@@ -243,7 +243,7 @@ $XamlPages = @'
                                  Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
                     </Grid>
                   </DockPanel>
-                  <Border x:Name="DetailPane" Grid.Column="1" Width="330" HorizontalAlignment="Right" Visibility="Collapsed"
+                  <Border x:Name="DetailPane" Grid.Column="1" Width="330" Visibility="Collapsed"
                           Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1,1,0,0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                       <StackPanel x:Name="DetailPanel" Margin="22,20,16,16"/>

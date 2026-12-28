@@ -15,7 +15,8 @@ and, per ticked app, only the actions that fit: install, update, uninstall.
 Clicking a name opens a panel with the same actions for that app, a favourite
 star, and where it comes from. **System tweaks** shows for every entry what it is
 set to now, its risk, whether it can be undone and whether a restart is needed;
-a row opens into the exact registry values, services, tasks and scripts.
+a row opens into its id and the exact registry values, services, tasks and
+scripts.
 **Scripts** has the same rows. Nothing is ticked when the window opens, and
 **Presets and lists** on the Apps page ticks a preset or imports and exports a
 list.

@@ -16,7 +16,7 @@ $SettingRules = [ordered]@{
     width     = @{ Default = 1280; Min = 960; Max = 10000 }
     height    = @{ Default = 800;  Min = 640; Max = 10000 }
     # A list: ids of the favourite apps.
-    favourites = @{ Default = @(); Pattern = '^[a-z0-9][a-z0-9-]{0,63}$'; Max = 200 }
+    favourites = @{ Default = @(); Pattern = '\A[a-z0-9][a-z0-9-]{0,63}\z'; Max = 200 }
 }
 $Settings = @{}
 
