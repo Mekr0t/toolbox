@@ -4,6 +4,7 @@
     "name": "Tailscale",
     "category": "Server",
     "description": "WireGuard mesh VPN - reach your server from anywhere",
+    "sk": { "description": "Súkromná sieť medzi zariadeniami" },
     "install": [
       { "type": "winget", "id": "Tailscale.Tailscale" },
       { "type": "choco",  "id": "tailscale" }
@@ -14,6 +15,7 @@
     "name": "WinFsp",
     "category": "Server",
     "description": "Filesystem driver that SSHFS-Win needs",
+    "sk": { "description": "Ovládač, ktorý potrebuje SSHFS-Win" },
     "install": [
       { "type": "winget", "id": "WinFsp.WinFsp" }
     ]
@@ -23,6 +25,7 @@
     "name": "SSHFS-Win",
     "category": "Server",
     "description": "Mount a server directory as a drive letter (adds WinFsp)",
+    "sk": { "description": "Priečinok zo servera ako disk" },
     "requires": ["winfsp"],
     "install": [
       { "type": "winget", "id": "SSHFS-Win.SSHFS-Win" }
@@ -33,6 +36,7 @@
     "name": "GitHub CLI",
     "category": "Server",
     "description": "gh repo clone, gh pr - and auth without a password prompt",
+    "sk": { "description": "GitHub z príkazového riadka" },
     "detect": { "command": "gh" },
     "install": [
       { "type": "winget", "id": "GitHub.cli" },

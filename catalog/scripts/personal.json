@@ -4,6 +4,7 @@
     "name": "My dev environment bootstrap",
     "category": "Personal",
     "description": "Example: git identity, SSH key, PowerShell profile, folders",
+    "sk": { "name": "Moje vývojárske prostredie", "description": "Git, SSH kľúč, profil PowerShellu a priečinky." },
     "run": "payloads/my-dev-setup.ps1"
   }
 ]

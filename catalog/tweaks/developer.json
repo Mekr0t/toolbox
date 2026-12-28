@@ -4,6 +4,7 @@
     "name": "Enable long path support",
     "category": "Developer",
     "description": "Lifts the 260-character limit that breaks deep node_modules",
+    "sk": { "name": "Povoliť dlhé cesty k súborom", "description": "Zruší obmedzenie na 260 znakov." },
     "registry": [
       { "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem", "name": "LongPathsEnabled", "type": "DWord", "value": 1 }
     ]
@@ -13,6 +14,7 @@
     "name": "Enable Developer Mode",
     "category": "Developer",
     "description": "Symlinks without elevation - matters for dotfiles and git",
+    "sk": { "name": "Režim pre vývojárov", "description": "Symbolické odkazy bez práv administrátora." },
     "registry": [
       { "path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "name": "AllowDevelopmentWithoutDevLicense", "type": "DWord", "value": 1 }
     ]
@@ -22,6 +24,7 @@
     "name": "Explorer opens This PC",
     "category": "Explorer",
     "description": "Instead of Home / Quick access",
+    "sk": { "name": "Prieskumník otvorí Tento počítač", "description": "Namiesto domovskej stránky sa ukážu disky." },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "LaunchTo", "type": "DWord", "value": 1 }
     ],
@@ -33,6 +36,7 @@
     "name": "Stop the sticky keys prompt",
     "category": "Explorer",
     "description": "No more popup when shift gets held down in a game",
+    "sk": { "name": "Vypnúť výzvu jedným prstom", "description": "Podržanie klávesu Shift v hre už nevyvolá okno." },
     "registry": [
       { "path": "HKCU:\\Control Panel\\Accessibility\\StickyKeys", "name": "Flags", "type": "String", "value": "506" }
     ]
