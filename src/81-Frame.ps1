@@ -1,0 +1,337 @@
+# =============================================================================
+#  Toolbox :: window frame - title bar, sidebar, status bar and settings
+# =============================================================================
+
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings'
+
+# --- pages -------------------------------------------------------------------
+
+function Get-NavName {
+    param([string] $Page)
+    'Nav' + $Page.Substring(0, 1).ToUpper() + $Page.Substring(1)
+}
+
+function Get-CurrentPage {
+    $PageNames[[Math]::Max($Ui.Tabs.SelectedIndex, 0)]
+}
+
+function Show-Page {
+    param([string] $Name)
+    $Ui.Tabs.SelectedIndex = [Math]::Max([Array]::IndexOf($PageNames, $Name), 0)
+    Sync-Page
+}
+
+function Sync-Page {
+    # The sidebar and the title follow the page that is shown.
+    $Ui[(Get-NavName (Get-CurrentPage))].IsChecked = $true
+    Update-PageHeader
+}
+
+function Update-PageHeader {
+    if (-not $Ui.PageTitle) { return }
+    $page = Get-CurrentPage
+    $sub = ''
+    switch ($page) {
+        'apps' {
+            $title = Get-Text 'Apps'
+            $apps = @($Toolbox.Manifest.apps | Where-Object { $_ -and (Get-ItemProp $_ 'category' '') -ne 'Debloat' })
+            $installed = @($apps | Where-Object { Get-ItemProp $_ 'installed' $false }).Count
+            $sub = Get-Text '{0} in the catalog, {1}' (Get-PluralText $apps.Count 'app' 'apps') (Get-PluralText $installed 'installed' 'installed')
+        }
+        'tweaks' {
+            $title = Get-Text 'System tweaks'
+            $sub = Get-PluralText @($Toolbox.Manifest.tweaks).Count 'tweak' 'tweaks'
+        }
+        'scripts' {
+            $title = Get-Text 'Scripts'
+            $sub = Get-PluralText @($Toolbox.Manifest.scripts).Count 'script' 'scripts'
+        }
+        'history' {
+            $title = Get-Text 'History'
+            $sub = Get-Text 'What Toolbox did on this PC'
+        }
+        'settings' { $title = Get-Text 'Settings' }
+    }
+    $Ui.PageTitle.Text = $title
+    $Ui.PageSub.Text = $sub
+    $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
+    $Ui.SearchArea.Visibility = if ($page -in 'apps', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
+}
+
+# --- sidebar -----------------------------------------------------------------
+
+function Update-Navigation {
+    # Narrow windows collapse the sidebar; the button opens it for as long as
+    # the window stays narrow. Otherwise the setting decides.
+    param([double] $Width = $Ui.Root.ActualWidth)
+    if ($Width -le 0) { $Width = $Ui.Window.Width }
+    $narrow = $Width -lt 1100
+    if ($narrow -ne $Ui.Narrow) { $Ui.Narrow = $narrow; $Ui.NavPeek = $false }
+    $open = if ($narrow) { [bool]$Ui.NavPeek } else { $Settings['navOpen'] }
+    $Ui.NavOpen = $open
+    $Ui.NavColumn.Width = New-Object Windows.GridLength($(if ($open) { 232 } else { 56 }))
+    $shown = if ($open) { 'Visible' } else { 'Collapsed' }
+    foreach ($page in $PageNames) {
+        $name = Get-NavName $page
+        $label = $Ui["${name}Text"]
+        $label.Visibility = $shown
+        $Ui[$name].ToolTip = if (-not $open) { $label.Text }
+    }
+    foreach ($name in 'FootCatalog', 'FootAdmin') {
+        $text = $Ui["${name}Text"]
+        $text.Visibility = $shown
+        $Ui[$name].ToolTip = if (-not $open) { $text.Text }
+    }
+    $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
+    [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
+}
+
+function Switch-Navigation {
+    $open = -not $Ui.NavOpen
+    if ($Ui.Narrow) { $Ui.NavPeek = $open }
+    [void](Set-Setting 'navOpen' $open)
+    Update-Navigation
+}
+
+function Test-WindowElevated {
+    (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Update-WindowState {
+    if (-not $Ui.BtnMaximize) { return }
+    $maximized = $Ui.Window.WindowState -eq 'Maximized'
+    $Ui.MaximizeGlyph.Data = [Windows.Media.Geometry]::Parse($(
+        if ($maximized) { 'M0.5,2.5 H7.5 V9.5 H0.5 Z M2.5,2.5 V0.5 H9.5 V7.5 H7.5' } else { 'M0.5,0.5 H9.5 V9.5 H0.5 Z' }))
+    [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMaximize, $(
+        if ($maximized) { Get-Text 'Restore down' } else { Get-Text 'Maximize' }))
+    $Ui.FootAdminText.Text = if (Test-WindowElevated) { Get-Text 'Administrator' } else { Get-Text 'Not elevated' }
+    Update-Navigation
+}
+
+# --- window size -------------------------------------------------------------
+
+function Set-WindowPlacement {
+    # The saved size, never larger than the screen's work area. A screen smaller
+    # than the usual minimum lowers the minimum.
+    $area = [Windows.SystemParameters]::WorkArea
+    $window = $Ui.Window
+    $window.MinWidth = [Math]::Min($SettingRules.width.Min, $area.Width)
+    $window.MinHeight = [Math]::Min($SettingRules.height.Min, $area.Height)
+    $window.Width = [Math]::Max($window.MinWidth, [Math]::Min($Settings['width'], $area.Width))
+    $window.Height = [Math]::Max($window.MinHeight, [Math]::Min($Settings['height'], $area.Height))
+    if ($Settings['maximized']) { $window.WindowState = 'Maximized' }
+}
+
+function Save-WindowPlacement {
+    $window = $Ui.Window
+    $width = $window.Width
+    $height = $window.Height
+    if ($window.WindowState -ne 'Normal') {
+        $bounds = $window.RestoreBounds
+        $width = $height = $null
+        if (-not $bounds.IsEmpty) { $width = $bounds.Width; $height = $bounds.Height }
+    }
+    foreach ($entry in @(@('width', $width), @('height', $height))) {
+        if (-not $entry[1]) { continue }
+        $rule = $SettingRules[$entry[0]]
+        [void](Set-Setting $entry[0] ([int][Math]::Max($rule.Min, [Math]::Min($rule.Max, $entry[1]))))
+    }
+    if ($window.WindowState -ne 'Minimized') { [void](Set-Setting 'maximized' ($window.WindowState -eq 'Maximized')) }
+}
+
+function Update-MaximizedInset {
+    # A maximised window with its own title bar reaches past the screen by the
+    # resize border; the content is moved in by what it really overhangs.
+    $window = $Ui.Window
+    $inset = New-Object Windows.Thickness(0)
+    $source = [Windows.PresentationSource]::FromVisual($window)
+    if ($window.WindowState -eq 'Maximized' -and $source) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $handle = (New-Object Windows.Interop.WindowInteropHelper($window)).Handle
+        $area = [Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+        $origin = $window.PointToScreen((New-Object Windows.Point(0, 0)))
+        $scale = $source.CompositionTarget.TransformFromDevice
+        $x = [Math]::Max(0, [Math]::Min(32, ($area.Left - $origin.X) * $scale.M11))
+        $y = [Math]::Max(0, [Math]::Min(32, ($area.Top - $origin.Y) * $scale.M22))
+        $inset = New-Object Windows.Thickness($x, $y, $x, $y)
+    }
+    $Ui.Root.Margin = $inset
+}
+
+function Request-MaximizedInset {
+    # After Windows has moved the window.
+    [void]$Ui.Window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Loaded, [Action]{ Update-MaximizedInset })
+}
+
+# --- status bar and log ------------------------------------------------------
+
+function Set-LogPanel {
+    param([bool] $Open)
+    if (-not $Ui.LogPanel) { return }
+    $Ui.LogPanel.Visibility = if ($Open) { 'Visible' } else { 'Collapsed' }
+    if ($Open) { $Ui.LogBox.ScrollToEnd() }
+}
+
+# --- catalog -----------------------------------------------------------------
+
+function Get-CatalogSourceText {
+    $base = [string]$Toolbox.BaseUrl
+    $uri = $null
+    if ([Uri]::TryCreate($base, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in 'http', 'https') { $base = $uri.Authority }
+    '{0}, {1}' -f $base, $Toolbox.Version
+}
+
+function Update-CatalogStatus {
+    if (-not $Ui.CatalogSource) { return }
+    $Ui.CatalogSource.Text = Get-CatalogSourceText
+    $Ui.LogPath.Text = [string]$Toolbox.DataDir
+    $Ui.AboutName.Text = "Toolbox $($Toolbox.Version)"
+    $Ui.AboutBuilt.Text = Get-Text 'Built {0}' $Toolbox.BuildDate
+
+    $result = $Ui.CatalogResult
+    $Ui.BtnCheckCatalog.IsEnabled = -not $Ui.Check
+    $reachable = -not ($Ui.CheckResult -and $Ui.CheckResult.Error)
+    if ($Ui.Check) {
+        $result.Text = Get-Text 'Checking the connection...'
+        Set-ColourKey $result 'Muted'
+    } elseif ($Ui.CheckResult) {
+        $result.Text = if ($reachable) { Get-Text 'Connected, the catalog was fetched.' }
+                       else { Get-Text 'Not reachable: {0}' $Ui.CheckResult.Error }
+        Set-ColourKey $result $(if ($reachable) { 'Ok' } else { 'Red' })
+    }
+    $result.Visibility = if ($Ui.Check -or $Ui.CheckResult) { 'Visible' } else { 'Collapsed' }
+
+    $icon = if ($reachable) { 'plug-connected' } else { 'cloud-off' }
+    $Ui.FootCatalogIcon.Data = [Windows.Media.Geometry]::Parse('F1 ' + $IconData[$icon])
+    $Ui.FootCatalogIcon.SetResourceReference([Windows.Shapes.Shape]::FillProperty, $(if ($reachable) { 'Ok' } else { 'Amber' }))
+    $Ui.FootCatalogText.Text = if ($reachable) { Get-Text 'Catalog connected' } else { Get-Text 'Catalog unavailable' }
+    if ($Ui.FootCatalog.ToolTip) { $Ui.FootCatalog.ToolTip = $Ui.FootCatalogText.Text }
+}
+
+function Start-CatalogCheck {
+    # Fetches the manifest again in a runspace of its own; the window stays free.
+    if ($Ui.Check) { return }
+    $prelude = ('Get-RemoteText', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash' | ForEach-Object {
+        "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}"
+    }) -join "`n"
+    $body = @'
+try { [void](Get-RemoteText 'manifest.json' | ConvertFrom-Json); '' }
+catch { [string]$_.Exception.GetBaseException().Message }
+'@
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript("param(`$Toolbox)`n`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n$prelude`n$body").
+        AddArgument($Toolbox)
+    $Ui.Check = @{ Shell = $shell; Handle = $shell.BeginInvoke() }
+    $Ui.CheckResult = $null
+    Update-CatalogStatus
+}
+
+function Step-CatalogCheck {
+    # Called by the heartbeat. Never waits.
+    if (-not $Ui.Check -or -not $Ui.Check.Handle.IsCompleted) { return }
+    $problem = try { [string](@($Ui.Check.Shell.EndInvoke($Ui.Check.Handle)) | Select-Object -Last 1) }
+               catch { [string]$_.Exception.GetBaseException().Message }
+    $Ui.Check.Shell.Dispose()
+    $Ui.Check = $null
+    $Ui.CheckResult = @{ Error = $problem }
+    Update-CatalogStatus
+}
+
+function Stop-CatalogCheck {
+    if (-not $Ui.Check) { return }
+    [void]$Ui.Check.Shell.BeginStop($null, $null)
+    $Ui.Check = $null
+}
+
+function Open-LogFolder {
+    $folder = [string]$Toolbox.DataDir
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Add-LogLine 'warn' "No folder yet: $folder"; return }
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"{0}"' -f $folder)
+}
+
+# --- settings page -----------------------------------------------------------
+
+function Select-ComboTag {
+    param($Combo, [string] $Tag)
+    foreach ($item in $Combo.Items) { if ($item.Tag -eq $Tag) { $Combo.SelectedItem = $item } }
+}
+
+function Sync-SettingControls {
+    $applying = $Ui.Applying
+    $Ui.Applying = $true
+    Select-ComboTag $Ui.SetTheme $Settings['theme']
+    Select-ComboTag $Ui.SetLanguage $Settings['language']
+    Select-ComboTag $Ui.SetStart $Settings['start']
+    $Ui.SetCompact.IsChecked = $Settings['compact']
+    $Ui.Applying = $applying
+}
+
+function Set-ThemeChoice {
+    [void](Set-Setting 'theme' ([string]$Ui.SetTheme.SelectedItem.Tag))
+    Set-WindowTheme $Settings['theme']
+    $Ui.Window.Icon = New-WindowIcon (Resolve-Theme $Settings['theme'])
+}
+
+function Set-LanguageChoice {
+    [void](Set-Setting 'language' ([string]$Ui.SetLanguage.SelectedItem.Tag))
+    Set-WindowLanguage $Settings['language']
+}
+
+function Set-CompactChoice {
+    [void](Set-Setting 'compact' ([bool]$Ui.SetCompact.IsChecked))
+    foreach ($kind in 'apps', 'tweaks', 'scripts') { foreach ($row in $Rows[$kind]) { Set-RowText $row } }
+}
+
+function Register-SettingsEvents {
+    $Ui.SetTheme.Add_SelectionChanged({    if (-not $Ui.Applying -and $Ui.SetTheme.SelectedItem)    { Set-ThemeChoice } })
+    $Ui.SetLanguage.Add_SelectionChanged({ if (-not $Ui.Applying -and $Ui.SetLanguage.SelectedItem) { Set-LanguageChoice } })
+    $Ui.SetStart.Add_SelectionChanged({
+        if (-not $Ui.Applying -and $Ui.SetStart.SelectedItem) { [void](Set-Setting 'start' ([string]$Ui.SetStart.SelectedItem.Tag)) }
+    })
+    $Ui.SetCompact.Add_Checked({   if (-not $Ui.Applying) { Set-CompactChoice } })
+    $Ui.SetCompact.Add_Unchecked({ if (-not $Ui.Applying) { Set-CompactChoice } })
+    $Ui.BtnCheckCatalog.Add_Click({ Start-CatalogCheck })
+    $Ui.BtnOpenLogs.Add_Click({     Open-LogFolder })
+}
+
+# --- events ------------------------------------------------------------------
+
+function Register-FrameEvents {
+    $window = $Ui.Window
+    foreach ($page in $PageNames) {
+        $Ui[(Get-NavName $page)].Add_Checked({
+            param($control)
+            $Ui.Tabs.SelectedIndex = [Array]::IndexOf($PageNames, $control.Name.Substring(3).ToLower())
+            Update-PageHeader
+        })
+    }
+    # Lists and combo boxes inside the pages raise the same event.
+    $Ui.Tabs.Add_SelectionChanged({
+        param($control, $e)
+        if ($e.OriginalSource -eq $Ui.Tabs) { Sync-Page }
+    })
+    $Ui.BtnMenu.Add_Click({        Switch-Navigation })
+    $Ui.BtnMinimize.Add_Click({    $Ui.Window.WindowState = 'Minimized' })
+    $Ui.BtnMaximize.Add_Click({
+        $Ui.Window.WindowState = if ($Ui.Window.WindowState -eq 'Maximized') { 'Normal' } else { 'Maximized' }
+    })
+    $Ui.BtnWindowClose.Add_Click({ $Ui.Window.Close() })
+    $Ui.BtnDetails.Add_Click({     Set-LogPanel ($Ui.LogPanel.Visibility -ne 'Visible') })
+    $Ui.Root.Add_SizeChanged({     Update-Navigation })
+    $window.Add_StateChanged({     Update-WindowState; Request-MaximizedInset })
+    $window.Add_LocationChanged({  if ($Ui.Window.WindowState -eq 'Maximized') { Request-MaximizedInset } })
+    $window.Add_ContentRendered({  Request-MaximizedInset })
+    $window.Add_Closing({          Save-WindowPlacement })
+    $window.Add_PreviewKeyDown({
+        param($control, $e)
+        if ($e.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control' -and $Ui.SearchArea.Visibility -eq 'Visible') {
+            [void]$Ui.SearchBox.Focus()
+            $Ui.SearchBox.SelectAll()
+            $e.Handled = $true
+        } elseif ($e.Key -eq 'Escape' -and $Ui.SearchBox.IsKeyboardFocused) {
+            $Ui.SearchBox.Text = ''
+            $e.Handled = $true
+        }
+    })
+}

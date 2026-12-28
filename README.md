@@ -439,7 +439,7 @@ Every run is recorded as one operation in
 there before it is changed, so a run that was cut off can be restored too. Dry
 runs record nothing, and only one operation runs at a time.
 
-The **History** tab lists them, newest first. **Restore selected** puts back the
+The **History** page lists them, newest first. **Restore selected** puts back the
 registry values, services (including delayed start), scheduled tasks, power plan
 and hibernation from before that run. Headless:
 
@@ -492,7 +492,7 @@ ignored, with a message.
 
 ## Retry and restart
 
-**Retry failed** on the History tab (or `TOOLBOX_RETRY`) runs what failed or was
+**Retry failed** on the History page (or `TOOLBOX_RETRY`) runs what failed or was
 never reached in an operation, after a cancel or a crash too, as a new operation
 `Retry: <title>`. It uses the current catalog entries; one that is gone counts as
 failed. `last` is the newest run with something to retry that no retry has taken
@@ -504,7 +504,7 @@ waiting for one. Toolbox never restarts the computer.
 
 ## Own lists
 
-**Export** saves what is ticked in all tabs; with nothing ticked it offers the
+**Export** saves what is ticked on all pages; with nothing ticked it offers the
 installed catalog apps. **Import** replaces the ticks and installs nothing.
 
 ```json
@@ -567,8 +567,8 @@ unknown ids, self references and cycles.
 
 ### Already-installed detection
 
-The Apps tab marks what you already have — a green `installed 1.134.0` beside
-the name — and a **Hide installed** toggle in the header filters them out. The
+The Apps page marks what you already have — a green `installed 1.134.0` beside
+the name — and a **Hide installed** toggle above the list filters them out. The
 headless listing marks them with `*`.
 
 It is one pass over Add/Remove Programs (both HKLM hives plus HKCU) taken after
@@ -686,9 +686,22 @@ folder creation -- edit that rather than starting from scratch.
 
 ### A preset
 
-`catalog/presets.json` maps a name to lists of ids. Picking one in the header and
+`catalog/presets.json` maps a name to lists of ids. Picking one above the app list and
 pressing **Select** ticks those boxes; nothing installs until you press Install,
 so you can adjust the selection first.
+
+## The window
+
+The sidebar leads to Apps, System tweaks, Scripts, History and Settings; it
+collapses to icons below 1100 px, or with the menu button. Settings holds the
+theme (dark, light or the Windows one), the language (English or Slovak, changed
+without a restart), the start screen, compact lists, a catalog connection check
+and the log folder. They are saved per Windows account in the data folder, as is
+the window size. The detailed log opens from the status bar, and by itself when
+a run starts.
+
+A text of the window is written in English and that text is its key in
+`catalog/texts/sk.json`; the `window` test group fails on a missing or unused one.
 
 ## Editing the GUI
 
@@ -699,6 +712,8 @@ the load order:
 |---|---|
 | `00-Preflight.ps1` | run mode, elevation, STA and 5.1 relaunch, folder permissions, global paths |
 | `10-Log.ps1` | the synchronized state shared with the worker |
+| `12-Settings.ps1` | the window's saved settings |
+| `13-Text.ps1` | window texts and their translation |
 | `20-Util.ps1` | http fetch and content hash check, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
 | `35-Installed.ps1` | local application inventory |
@@ -711,8 +726,13 @@ the load order:
 | `58-Lists.ps1` | import and export of own lists |
 | `60-Worker.ps1` | the background runspace |
 | `65-Updates.ps1` | the window's background update query |
+| `69-Icons.ps1` | icon and logo path data |
+| `70-Styles.ps1` | control templates |
 | `70-Xaml.ps1` | window layout |
+| `72-Theme.ps1` | the dark and light palettes |
+| `74-Language.ps1` | translating the window in place |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
+| `81-Frame.ps1` | title bar, sidebar, status bar and settings |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 

@@ -128,13 +128,7 @@ Check 'XAML parses' {
 
 Check 'every named element exists' {
     $missing = @()
-    foreach ($name in @('SubTitle','PresetCombo','BtnApplyPreset','SearchBox','SearchHint','Tabs',
-                        'AppsPanel','TweaksPanel','ScriptsPanel','BtnInstall','BtnUninstall','BtnAppsNone',
-                        'AppsCount','BtnTweakApply','BtnTweakUndo','BtnTweaksNone','TweaksCount',
-                        'BtnRunScripts','BtnScriptsNone','ScriptsCount','LogBox','BtnClearLog',
-                        'StatusText','Bar','BtnCancel','BtnClose',
-                        'HistoryList','HistoryEmpty','BtnRestore','BtnHistoryRefresh',
-                        'BtnUpdate','BtnSelectUpdates','Reinstall','BtnImport','BtnExport','BtnRetry','RestartPending')) {
+    foreach ($name in $GuiElements) {
         if (-not $script:window.FindName($name)) { $missing += $name }
     }
     if ($missing) { throw "missing: $($missing -join ', ')" }

@@ -521,25 +521,20 @@ $CheckGroup = 'apps-front'
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 function New-TestWindow {
-    # -> the window, with $Ui and the panels filled like Show-Toolbox does.
+    # -> the window Show-Toolbox builds, not shown. In English and dark,
+    # whatever this PC is set to.
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
-    $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$Xaml)))
-    $Ui.Clear()
-    $Ui.Window = $window
-    foreach ($name in $GuiElements) { $Ui[$name] = $window.FindName($name) }
-    $Ui.LogBox.Document.Blocks.Clear()
-    $Ui.LogBox.Document.Blocks.Add((New-Object Windows.Documents.Paragraph))
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        Build-Panel -Kind $kind -Items @($Toolbox.Manifest[$kind]) -Panel $Ui[$kind.Substring(0, 1).ToUpper() + $kind.Substring(1) + 'Panel']
-    }
-    $window
+    Read-Settings
+    $Settings['language'] = 'en'
+    $Settings['theme'] = 'dark'
+    New-ToolboxWindow
 }
 
 function Save-WindowImage {
     # Lays the content out at the client size of the window; nothing is shown.
     param($Window, [int] $Width, [int] $Height, [string] $Path)
     $root = $Window.Content
-    $size = New-Object Windows.Size(($Width - 16), ($Height - 39))
+    $size = New-Object Windows.Size($Width, $Height)   # the window draws its own title bar
     foreach ($pass in 1, 2) {
         $root.Measure($size)
         $root.Arrange((New-Object Windows.Rect($size)))
@@ -549,7 +544,11 @@ function Save-WindowImage {
     $drawing = $visual.RenderOpen()
     $area = New-Object Windows.Rect($size)
     $drawing.DrawRectangle($Window.Background, $null, $area)
-    $drawing.DrawRectangle((New-Object Windows.Media.VisualBrush($root)), $null, $area)
+    $brush = New-Object Windows.Media.VisualBrush($root)
+    # Exactly the window: by default the brush takes what it finds drawn.
+    $brush.ViewboxUnits = 'Absolute'
+    $brush.Viewbox = $area
+    $drawing.DrawRectangle($brush, $null, $area)
     $drawing.Close()
     $bitmap = New-Object Windows.Media.Imaging.RenderTargetBitmap([int]$size.Width, [int]$size.Height, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
     $bitmap.Render($visual)
@@ -562,12 +561,6 @@ function Save-WindowImage {
 function Get-LogText {
     (New-Object Windows.Documents.TextRange($Ui.LogBox.Document.ContentStart, $Ui.LogBox.Document.ContentEnd)).Text
 }
-
-$GuiElements = 'SubTitle', 'PresetCombo', 'BtnApplyPreset', 'SearchBox', 'SearchHint', 'Tabs', 'AppsPanel', 'TweaksPanel',
-    'ScriptsPanel', 'BtnInstall', 'BtnUninstall', 'BtnAppsNone', 'AppsCount', 'BtnTweakApply', 'BtnTweakUndo',
-    'BtnTweaksNone', 'TweaksCount', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'HistoryList', 'HistoryEmpty',
-    'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnClose',
-    'HideInstalled', 'BtnUpdate', 'BtnSelectUpdates', 'Reinstall', 'BtnImport', 'BtnExport', 'BtnRetry', 'RestartPending'
 
 function Wait-For {
     param([scriptblock] $Condition, [int] $Seconds = 20)
@@ -809,9 +802,6 @@ Check 'apps: window renders at both sizes' {
     foreach ($app in $apps) { $app.installed = $app.id -in '7zip', 'git', 'brave', 'bitwarden'; $app.installedVersion = '26.03' }
     $window = New-TestWindow
     Set-AvailableUpdates @{ 'Mozilla.Firefox' = @{ Current = '155.0'; Available = '156.0.1' }; 'Git.Git' = @{ Current = '2.54.0'; Available = '2.56.1.2' } }
-    $Ui.SubTitle.Text = "https://tools.example.com   |   v1.4.0   |   $($apps.Count) apps  23 tweaks  11 scripts"
-    foreach ($preset in $Toolbox.Manifest.presets) { [void]$Ui.PresetCombo.Items.Add($preset.name) }
-    $Ui.PresetCombo.SelectedIndex = 0
     $Ui.RestartPending.Visibility = 'Visible'
     $Rows['apps'][1].Cb.IsChecked = $true
     Update-Counts
@@ -830,14 +820,14 @@ Check 'apps: window renders at both sizes' {
     Update-RetryButton
 
     $shots = if ($env:TOOLBOX_TEST_SHOTS) { $env:TOOLBOX_TEST_SHOTS } else { $Toolbox.DataDir }
-    foreach ($size in @(900, 560), @(1180, 760)) {
+    foreach ($size in @(960, 640), @(1280, 800)) {
         foreach ($tab in @(0, 'apps'), @(3, 'history')) {
             $Ui.Tabs.SelectedIndex = $tab[0]
             $path = Join-Path $shots ('{0}-{1}x{2}.png' -f $tab[1], $size[0], $size[1])
             Save-WindowImage $window $size[0] $size[1] $path
             if ((Get-Item -LiteralPath $path).Length -lt 10000) { throw "empty image $path" }
         }
-        # Every control of the header and the button row is inside the window.
+        # Every control of the toolbar, the button row and the frame is inside the window.
         $Ui.Tabs.SelectedIndex = 0
         Save-WindowImage $window $size[0] $size[1] (Join-Path $Toolbox.DataDir 'probe.png')
         foreach ($name in 'BtnImport', 'BtnExport', 'HideInstalled', 'SearchBox', 'RestartPending', 'BtnUpdate',
@@ -845,9 +835,9 @@ Check 'apps: window renders at both sizes' {
             $element = $Ui[$name]
             $box = $element.TransformToAncestor($window.Content).TransformBounds(
                 (New-Object Windows.Rect($element.RenderSize)))
-            if ($box.Width -le 0 -or $box.Right -gt ($size[0] - 15) -or $box.Bottom -gt ($size[1] - 38)) { throw "$name is cut off at $($size[0])x$($size[1]): $box" }
+            if ($box.Width -le 0 -or $box.Right -gt $size[0] -or $box.Bottom -gt $size[1]) { throw "$name is cut off at $($size[0])x$($size[1]): $box" }
             if ($name -like 'Btn*' -or $name -eq 'Reinstall') {
-                $limit = if ($name -in 'BtnImport', 'BtnExport') { $size[0] } else { $Ui.Tabs.ActualWidth }
+                $limit = $Ui.Tabs.TransformToAncestor($window.Content).Transform((New-Object Windows.Point($Ui.Tabs.ActualWidth, 0))).X
                 if ($box.Right -gt $limit) { throw "$name leaves its column: $box" }
             }
         }
