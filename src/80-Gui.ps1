@@ -707,6 +707,7 @@ function Show-Toolbox {
     $Toolbox.Manifest = Get-ToolboxManifest
     Read-Settings
 
+    Set-TaskbarIdentity
     $window = New-ToolboxWindow
     Register-QueryShutdown $window
 

@@ -252,6 +252,19 @@ Check 'window: search finds an entry by a Slovak word' {
     $true
 }
 
+Check 'window: typed text starts where the search hint does' {
+    $Toolbox = New-ShownWindow
+    $window = New-TestWindow
+    $Ui.SearchBox.Text = 'git'
+    Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'search.png')
+    $typed = $Ui.SearchBox.TranslatePoint($Ui.SearchBox.GetRectFromCharacterIndex(0).TopLeft, $window.Content).X
+    $Ui.SearchBox.Text = ''
+    Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'search.png')
+    $hint = $Ui.SearchHint.TranslatePoint((New-Object Windows.Point(0, 0)), $window.Content).X
+    if ([Math]::Abs($typed - $hint) -gt 2) { throw "text at $typed, hint at $hint" }
+    $true
+}
+
 Check 'window: the size is saved and restored within limits' {
     $Toolbox = New-ShownWindow
     $window = New-TestWindow
@@ -336,6 +349,34 @@ function Find-LayoutProblems {
         }
     }
     $problems
+}
+
+function Find-AutomationIds {
+    param($Peer)
+    $id = $Peer.GetAutomationId()
+    if ($id) { $id }
+    $Peer.ResetChildrenCache()   # no message loop does it here
+    foreach ($child in @($Peer.GetChildren()) | Where-Object { $_ }) { Find-AutomationIds $child }
+}
+
+Check 'window: screen readers reach the content of every page' {
+    $Toolbox = New-ShownWindow
+    $window = New-TestWindow
+    $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
+    $page = 0
+    foreach ($wanted in 'BtnInstall', 'BtnTweakApply', 'BtnRunScripts', 'BtnRestore', 'SetLanguage') {
+        $Ui.Tabs.SelectedIndex = $page++
+        Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
+        if (@(Find-AutomationIds $peer) -notcontains $wanted) { throw "$wanted cannot be reached" }
+    }
+    $row = @($Rows['apps'] | Where-Object { $_.Cb.Tag.id -eq 'git' })[0]
+    [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($row.Cb).GetName() -eq 'Git'
+}
+
+Check 'window: the taskbar identity can be set' {
+    # An internal WPF method; without it only the taskbar icon would be wrong.
+    $type = [Windows.Window].Assembly.GetType('Standard.NativeMethods')
+    $null -ne $type -and $null -ne $type.GetMethod('SetCurrentProcessExplicitAppUserModelID', [Reflection.BindingFlags]'Static, NonPublic, Public')
 }
 
 Check 'window: every page renders uncut at both sizes, themes and languages' {

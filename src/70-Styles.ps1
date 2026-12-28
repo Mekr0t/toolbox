@@ -235,7 +235,8 @@ $XamlStyles = @'
           <ControlTemplate TargetType="TextBox">
             <Border x:Name="b" CornerRadius="5" Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+              <!-- TextBox hands its padding to this part by itself. -->
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsKeyboardFocused" Value="True">
@@ -575,6 +576,9 @@ $XamlStyles = @'
     <!-- A page inherits its colour from its TabItem, which would be black. -->
     <Style TargetType="TabItem">
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="TabItem"><Border/></ControlTemplate></Setter.Value>
+      </Setter>
     </Style>
 
     <Style x:Key="Pages" TargetType="TabControl">
@@ -583,8 +587,10 @@ $XamlStyles = @'
         <Setter.Value>
           <ControlTemplate TargetType="TabControl">
             <Grid>
-              <TabPanel IsItemsHost="True" Visibility="Collapsed"/>
-              <ContentPresenter ContentSource="SelectedContent"/>
+              <!-- Screen readers reach a page through its tab, so the tabs have no
+                   height instead of being collapsed, and the name is WPF's. -->
+              <TabPanel IsItemsHost="True" Height="0" ClipToBounds="True"/>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
             </Grid>
           </ControlTemplate>
         </Setter.Value>

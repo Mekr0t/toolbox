@@ -155,7 +155,7 @@ $XamlFrame = @'
 
 $XamlPages = @'
           <TabControl x:Name="Tabs" Grid.Row="1" Style="{StaticResource Pages}">
-            <TabItem x:Uid="fixed" Header="apps">
+            <TabItem x:Uid="fixed" Header="apps" Focusable="False" AutomationProperties.Name="Apps">
               <DockPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="28,0,20,4">
                   <TextBlock Text="Preset" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,0,8,6"/>
@@ -186,7 +186,7 @@ $XamlPages = @'
               </DockPanel>
             </TabItem>
 
-            <TabItem x:Uid="fixed" Header="tweaks">
+            <TabItem x:Uid="fixed" Header="tweaks" Focusable="False" AutomationProperties.Name="System tweaks">
               <DockPanel>
                 <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
                   <WrapPanel>
@@ -202,7 +202,7 @@ $XamlPages = @'
               </DockPanel>
             </TabItem>
 
-            <TabItem x:Uid="fixed" Header="scripts">
+            <TabItem x:Uid="fixed" Header="scripts" Focusable="False" AutomationProperties.Name="Scripts">
               <DockPanel>
                 <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
                   <WrapPanel>
@@ -217,7 +217,7 @@ $XamlPages = @'
               </DockPanel>
             </TabItem>
 
-            <TabItem x:Uid="fixed" Header="history">
+            <TabItem x:Uid="fixed" Header="history" Focusable="False" AutomationProperties.Name="History">
               <DockPanel>
                 <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
                   <WrapPanel>
@@ -235,7 +235,7 @@ $XamlPages = @'
               </DockPanel>
             </TabItem>
 
-            <TabItem x:Uid="fixed" Header="settings">
+            <TabItem x:Uid="fixed" Header="settings" Focusable="False" AutomationProperties.Name="Settings">
               <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
                 <Grid Margin="28,0,28,8">
                   <Grid.ColumnDefinitions>

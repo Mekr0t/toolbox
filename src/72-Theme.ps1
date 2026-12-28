@@ -53,6 +53,17 @@ function Set-ColourKey {
     $Element.SetResourceReference($property, $Key)
 }
 
+function Set-TaskbarIdentity {
+    # Windows groups the window with the console it was started from and shows
+    # the icon of that. An identity of its own has to be set before the first
+    # window. WPF has the call, but not in public.
+    try {
+        [void][Windows.Window].Assembly.GetType('Standard.NativeMethods').
+            GetMethod('SetCurrentProcessExplicitAppUserModelID', [Reflection.BindingFlags]'Static, NonPublic, Public').
+            Invoke($null, @('Toolbox.Window'))
+    } catch { }   # only the icon is at stake
+}
+
 function New-WindowIcon {
     # The mark as a bitmap, so that the taskbar shows it.
     param([string] $Theme)
