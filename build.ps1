@@ -92,6 +92,14 @@ function Read-CatalogDir {
         foreach ($item in $parsed) {
             if (-not $item.id)   { throw "$($file.Name): an entry is missing 'id'" }
             if (-not $item.name) { throw "$($file.Name): '$($item.id)' is missing 'name'" }
+            # the Slovak texts: { "name": ..., "description": ... }, both optional
+            if ($item.PSObject.Properties['sk']) {
+                if ($item.sk -isnot [Management.Automation.PSCustomObject]) { throw "$($file.Name): '$($item.id)' has an 'sk' that is not an object" }
+                foreach ($property in $item.sk.PSObject.Properties) {
+                    if ($property.Name -notin 'name', 'description') { throw "$($file.Name): '$($item.id)' has an unknown key 'sk.$($property.Name)'" }
+                    if ($property.Value -isnot [string] -or -not $property.Value.Trim()) { throw "$($file.Name): '$($item.id)' has an empty or non-string 'sk.$($property.Name)'" }
+                }
+            }
             $items += $item
         }
         Write-Host ("  {0,-24} {1,3} entries" -f $file.Name, @($parsed).Count) -ForegroundColor DarkGray
@@ -115,6 +123,19 @@ $texts = [ordered]@{}
 foreach ($file in Get-ChildItem (Join-Path $root 'catalog\texts') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name) {
     try { $texts[$file.BaseName] = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json }
     catch { throw "$($file.Name): invalid JSON - $($_.Exception.Message)" }
+    # a string is one text; an array is the singular and plural forms for Get-PluralText
+    foreach ($property in $texts[$file.BaseName].PSObject.Properties) {
+        $value = $property.Value
+        if ($value -is [string]) {
+            if (-not $value.Trim()) { throw "$($file.Name): '$($property.Name)' is empty" }
+        } elseif ($value -is [Array]) {
+            if ($property.Name -notmatch '^[^|]+\|[^|]+$') { throw "$($file.Name): '$($property.Name)' is an array, so its key must be 'one|many'" }
+            $bad = @($value | Where-Object { $_ -isnot [string] -or -not $_.Trim() })
+            if (@($value).Count -ne 3 -or $bad) { throw "$($file.Name): '$($property.Name)' must be exactly three non-empty strings" }
+        } else {
+            throw "$($file.Name): '$($property.Name)' must be a non-empty string or an array of three strings"
+        }
+    }
 }
 
 # duplicate ids would make presets ambiguous

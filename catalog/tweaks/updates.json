@@ -4,6 +4,7 @@
     "name": "Stop Windows Update forcing a restart",
     "category": "Updates",
     "description": "Windows still updates, it just will not reboot while you are signed in",
+    "sk": { "name": "Nereštartovať počas práce", "description": "Windows sa aktualizuje ďalej, len ťa neodhlási uprostred práce." },
     "registry": [
       { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU", "name": "NoAutoRebootWithLoggedOnUsers", "type": "DWord", "value": 1 }
     ]

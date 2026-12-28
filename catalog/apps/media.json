@@ -3,6 +3,7 @@
     "id": "vlc",
     "name": "VLC",
     "category": "Media",
+    "sk": { "description": "Prehrávač videa" },
     "install": [
       { "type": "winget", "id": "VideoLAN.VLC" },
       { "type": "choco",  "id": "vlc" }
@@ -13,6 +14,7 @@
     "name": "mpv",
     "category": "Media",
     "description": "Minimal, keyboard-driven video player",
+    "sk": { "description": "Úsporný prehrávač videa" },
     "install": [
       { "type": "winget", "id": "mpv.net" },
       { "type": "scoop",  "id": "mpv" }
@@ -22,6 +24,7 @@
     "id": "obs",
     "name": "OBS Studio",
     "category": "Media",
+    "sk": { "description": "Nahrávanie a streamovanie" },
     "install": [
       { "type": "winget", "id": "OBSProject.OBSStudio" },
       { "type": "choco",  "id": "obs-studio" }
@@ -31,6 +34,7 @@
     "id": "spotify",
     "name": "Spotify",
     "category": "Media",
+    "sk": { "description": "Hudba" },
     "install": [
       { "type": "winget", "id": "Spotify.Spotify" },
       { "type": "choco",  "id": "spotify" }
@@ -40,6 +44,7 @@
     "id": "gimp",
     "name": "GIMP",
     "category": "Media",
+    "sk": { "description": "Úprava obrázkov" },
     "install": [
       { "type": "winget", "id": "GIMP.GIMP" },
       { "type": "choco",  "id": "gimp" }
@@ -50,6 +55,7 @@
     "name": "HandBrake",
     "category": "Media",
     "description": "Video transcoder",
+    "sk": { "description": "Prevod videa" },
     "install": [
       { "type": "winget", "id": "HandBrake.HandBrake" },
       { "type": "choco",  "id": "handbrake" }
@@ -60,6 +66,7 @@
     "name": "yt-dlp",
     "category": "Media",
     "description": "Download video from just about anywhere",
+    "sk": { "description": "Sťahovanie videa" },
     "detect": { "command": "yt-dlp" },
     "install": [
       { "type": "winget", "id": "yt-dlp.yt-dlp" },
@@ -71,6 +78,7 @@
     "name": "FFmpeg",
     "category": "Media",
     "description": "The tool everything else shells out to",
+    "sk": { "description": "Spracovanie videa a zvuku" },
     "detect": { "command": "ffmpeg" },
     "install": [
       { "type": "winget", "id": "Gyan.FFmpeg" },
@@ -82,6 +90,7 @@
     "name": "Inkscape",
     "category": "Media",
     "description": "Vector editing - the half GIMP does not do",
+    "sk": { "description": "Vektorová grafika" },
     "install": [
       { "type": "winget", "id": "Inkscape.Inkscape" },
       { "type": "choco",  "id": "inkscape" }

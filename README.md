@@ -684,6 +684,18 @@ Write-Log '  done' 'ok'
 `payloads/my-dev-setup.ps1` is already stubbed with git identity, an SSH key and
 folder creation -- edit that rather than starting from scratch.
 
+### Slovak texts
+
+An entry can carry its Slovak text in an `sk` block, placed after `description`
+(or after `category` when there is no description): `{ "description": "..." }`
+for an app, and `{ "name": "...", "description": "..." }` for a tweak or a
+script. Apps keep their brand names, so they get no `name`. The window shows the
+block when the language is Slovak and the English fields otherwise; an entry
+without the block simply stays English. The window's own labels live in
+`catalog/texts/sk.json`, keyed by the English text, with `"one|many"` keys for
+plural forms as three strings. `build.ps1` refuses a malformed `sk` block or
+texts file, but a missing translation is not an error.
+
 ### A preset
 
 `catalog/presets.json` maps a name to lists of ids. Picking one in the header and

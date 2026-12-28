@@ -4,6 +4,7 @@
     "name": "Restart Explorer",
     "category": "Maintenance",
     "description": "Applies pending shell changes without logging out",
+    "sk": { "name": "Reštartovať Prieskumníka", "description": "Prejavia sa zmeny vzhľadu bez odhlásenia." },
     "run": "payloads/restart-explorer.ps1"
   },
   {
@@ -11,6 +12,7 @@
     "name": "Create a system restore point",
     "category": "Maintenance",
     "description": "Do this before applying tweaks the first time",
+    "sk": { "name": "Vytvoriť bod obnovenia", "description": "Záloha nastavení Windows pred väčšou zmenou." },
     "run": "payloads/create-restore-point.ps1"
   },
   {
@@ -18,12 +20,14 @@
     "name": "Clean temp folders",
     "category": "Maintenance",
     "description": "Deletes loose files older than 7 days in the user and Windows Temp folders. Skips subfolders.",
+    "sk": { "name": "Vyčistiť dočasné súbory", "description": "Zmaže len súbory staršie ako 7 dní." },
     "run": "payloads/clean-temp.ps1"
   },
   {
     "id": "flush-dns",
     "name": "Flush DNS + reset network stack",
     "category": "Maintenance",
+    "sk": { "name": "Obnoviť sieťové nastavenia", "description": "Vráti sieť na predvolené hodnoty. Vlastné IP adresy a DNS treba zadať znova." },
     "run": "payloads/flush-network.ps1"
   },
   {
@@ -31,6 +35,7 @@
     "name": "Repair system files (SFC + DISM)",
     "category": "Maintenance",
     "description": "Takes a while - watch the output pane",
+    "sk": { "name": "Opraviť systémové súbory", "description": "SFC a DISM. Trvá aj desiatky minút." },
     "run": "payloads/repair-system.ps1"
   },
   {
@@ -38,6 +43,7 @@
     "name": "Update every installed app",
     "category": "Maintenance",
     "description": "winget upgrade --all",
+    "sk": { "name": "Aktualizovať všetky programy", "description": "Aj tie, ktoré nie sú v katalógu Toolboxu." },
     "run": "payloads/update-all.ps1"
   },
   {
@@ -45,6 +51,7 @@
     "name": "Export all drivers",
     "category": "Backup",
     "description": "Dump every third-party driver to a folder - do this before a reinstall",
+    "sk": { "name": "Zálohovať ovládače", "description": "Uloží ovládače do priečinka pred preinštalovaním." },
     "run": "payloads/export-drivers.ps1"
   },
   {
@@ -52,6 +59,7 @@
     "name": "Snapshot installed apps",
     "category": "Backup",
     "description": "Writes a winget export you can diff against the catalog later",
+    "sk": { "name": "Uložiť zoznam programov", "description": "Súbor, podľa ktorého sa dajú nainštalovať znova." },
     "run": "payloads/winget-export.ps1"
   },
   {
@@ -59,6 +67,7 @@
     "name": "Install WSL + Ubuntu",
     "category": "Setup",
     "description": "Needs a reboot to finish",
+    "sk": { "name": "Nainštalovať WSL a Ubuntu", "description": "Linux vo Windows." },
     "run": "payloads/install-wsl.ps1"
   },
   {
@@ -66,6 +75,7 @@
     "name": "Schedule a monthly re-apply",
     "category": "Setup",
     "description": "Pins a local copy of Fresh install and re-runs it every 4 weeks. Register again to update.",
+    "sk": { "name": "Mesačná kontrola nastavení", "description": "Každé štyri týždne znova použije Fresh install." },
     "run": "payloads/schedule-reapply.ps1"
   }
 ]

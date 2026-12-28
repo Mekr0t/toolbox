@@ -4,6 +4,7 @@
     "name": "Bing News, Weather and Search",
     "category": "Debloat",
     "description": "Removal only - reinstall from the Microsoft Store if you miss it",
+    "sk": { "description": "Správy, počasie a vyhľadávanie" },
     "detect": { "appx": "Microsoft.BingNews" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.Bing*" } ]
   },
@@ -12,6 +13,7 @@
     "name": "Xbox apps",
     "category": "Debloat",
     "description": "Also removes Game Bar, so Win+G stops working. Removal only.",
+    "sk": { "description": "Odstráni aj Game Bar, Win+G prestane fungovať" },
     "detect": { "appx": "Microsoft.XboxGamingOverlay" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.Xbox*" } ]
   },
@@ -20,6 +22,7 @@
     "name": "Solitaire Collection",
     "category": "Debloat",
     "description": "Removal only",
+    "sk": { "description": "Predinštalovaná hra" },
     "detect": { "appx": "Microsoft.MicrosoftSolitaireCollection" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.MicrosoftSolitaireCollection" } ]
   },
@@ -28,6 +31,7 @@
     "name": "Clipchamp",
     "category": "Debloat",
     "description": "Removal only",
+    "sk": { "description": "Predinštalovaný strih videa" },
     "detect": { "appx": "Clipchamp.Clipchamp" },
     "uninstall": [ { "type": "appx", "id": "Clipchamp.Clipchamp" } ]
   },
@@ -36,6 +40,7 @@
     "name": "Teams (preinstalled Chat)",
     "category": "Debloat",
     "description": "The preinstalled personal Chat, not a Teams you installed yourself",
+    "sk": { "description": "Predinštalovaný osobný chat" },
     "detect": { "appx": "MicrosoftTeams" },
     "uninstall": [ { "type": "appx", "id": "MicrosoftTeams" } ]
   },
@@ -44,6 +49,7 @@
     "name": "Copilot",
     "category": "Debloat",
     "description": "Pairs with the 'Disable Copilot' tweak, which also blocks it by policy",
+    "sk": { "description": "Aplikácia Copilot" },
     "detect": { "appx": "Microsoft.Copilot" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.Copilot" } ]
   },
@@ -52,6 +58,7 @@
     "name": "Phone Link",
     "category": "Debloat",
     "description": "Removal only",
+    "sk": { "description": "Prepojenie s telefónom" },
     "detect": { "appx": "Microsoft.YourPhone" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.YourPhone" } ]
   },
@@ -60,6 +67,7 @@
     "name": "Maps",
     "category": "Debloat",
     "description": "Removal only",
+    "sk": { "description": "Predinštalované mapy" },
     "detect": { "appx": "Microsoft.WindowsMaps" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.WindowsMaps" } ]
   },
@@ -68,6 +76,7 @@
     "name": "Office hub stub",
     "category": "Debloat",
     "description": "The 'get Office' shortcut tile, not an Office install you paid for",
+    "sk": { "description": "Odkaz na zakúpenie Office" },
     "detect": { "appx": "Microsoft.MicrosoftOfficeHub" },
     "uninstall": [ { "type": "appx", "id": "Microsoft.MicrosoftOfficeHub" } ]
   }

@@ -4,6 +4,7 @@
     "name": "Visual Studio Code",
     "category": "Development",
     "description": "Microsoft's editor",
+    "sk": { "description": "Editor kódu" },
     "install": [
       { "type": "winget", "id": "Microsoft.VisualStudioCode", "args": "--scope machine" },
       { "type": "choco",  "id": "vscode" }
@@ -13,6 +14,7 @@
     "id": "git",
     "name": "Git",
     "category": "Development",
+    "sk": { "description": "Správa verzií" },
     "detect": { "name": "^Git( version .*)?$" },
     "install": [
       { "type": "winget", "id": "Git.Git" },
@@ -23,6 +25,7 @@
     "id": "windows-terminal",
     "name": "Windows Terminal",
     "category": "Development",
+    "sk": { "description": "Terminál s kartami" },
     "detect": { "appx": "Microsoft.WindowsTerminal" },
     "install": [
       { "type": "winget", "id": "Microsoft.WindowsTerminal" },
@@ -34,6 +37,7 @@
     "name": "PowerShell 7",
     "category": "Development",
     "description": "Modern cross-platform PowerShell",
+    "sk": { "description": "Novší PowerShell" },
     "install": [
       { "type": "winget", "id": "Microsoft.PowerShell" },
       { "type": "choco",  "id": "powershell-core" }
@@ -43,6 +47,7 @@
     "id": "python3",
     "name": "Python 3.12",
     "category": "Development",
+    "sk": { "description": "Python 3.12" },
     "detect": { "name": "^Python 3\\.12\\b" },
     "install": [
       { "type": "winget", "id": "Python.Python.3.12" },
@@ -53,6 +58,7 @@
     "id": "nodejs",
     "name": "Node.js LTS",
     "category": "Development",
+    "sk": { "description": "JavaScript mimo prehliadača" },
     "detect": { "name": "^Node" },
     "install": [
       { "type": "winget", "id": "OpenJS.NodeJS.LTS" },
@@ -63,6 +69,7 @@
     "id": "docker",
     "name": "Docker Desktop",
     "category": "Development",
+    "sk": { "description": "Kontajnery" },
     "install": [
       { "type": "winget", "id": "Docker.DockerDesktop" },
       { "type": "choco",  "id": "docker-desktop" }
@@ -73,6 +80,7 @@
     "name": "WinSCP",
     "category": "Development",
     "description": "SFTP/SCP client - handy for your Linux box",
+    "sk": { "description": "Prenos súborov cez SFTP a SCP" },
     "install": [
       { "type": "winget", "id": "WinSCP.WinSCP" },
       { "type": "choco",  "id": "winscp" }
@@ -83,6 +91,7 @@
     "name": "DBeaver",
     "category": "Development",
     "description": "Universal database client",
+    "sk": { "description": "Klient pre databázy" },
     "install": [
       { "type": "winget", "id": "DBeaver.DBeaver.Community" },
       { "type": "choco",  "id": "dbeaver" }
@@ -92,6 +101,7 @@
     "id": "neovim",
     "name": "Neovim",
     "category": "Development",
+    "sk": { "description": "Editor v termináli" },
     "detect": { "command": "nvim" },
     "install": [
       { "type": "winget", "id": "Neovim.Neovim" },
@@ -103,6 +113,7 @@
     "name": "Bruno",
     "category": "Development",
     "description": "API client - Postman without the account",
+    "sk": { "description": "Testovanie API bez účtu" },
     "install": [
       { "type": "winget", "id": "Bruno.Bruno" }
     ]
