@@ -14,6 +14,7 @@
     "id": "git",
     "name": "Git",
     "category": "Development",
+    "description": "Version control",
     "sk": { "description": "Správa verzií" },
     "detect": { "name": "^Git( version .*)?$" },
     "install": [
@@ -25,6 +26,7 @@
     "id": "windows-terminal",
     "name": "Windows Terminal",
     "category": "Development",
+    "description": "Terminal with tabs",
     "sk": { "description": "Terminál s kartami" },
     "detect": { "appx": "Microsoft.WindowsTerminal" },
     "install": [
@@ -47,6 +49,7 @@
     "id": "python3",
     "name": "Python 3.12",
     "category": "Development",
+    "description": "Python 3.12",
     "sk": { "description": "Python 3.12" },
     "detect": { "name": "^Python 3\\.12\\b" },
     "install": [
@@ -58,6 +61,7 @@
     "id": "nodejs",
     "name": "Node.js LTS",
     "category": "Development",
+    "description": "JavaScript outside the browser",
     "sk": { "description": "JavaScript mimo prehliadača" },
     "detect": { "name": "^Node" },
     "install": [
@@ -69,6 +73,7 @@
     "id": "docker",
     "name": "Docker Desktop",
     "category": "Development",
+    "description": "Containers",
     "sk": { "description": "Kontajnery" },
     "install": [
       { "type": "winget", "id": "Docker.DockerDesktop" },
@@ -101,6 +106,7 @@
     "id": "neovim",
     "name": "Neovim",
     "category": "Development",
+    "description": "Editor in the terminal",
     "sk": { "description": "Editor v termináli" },
     "detect": { "command": "nvim" },
     "install": [

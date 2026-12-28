@@ -3,6 +3,7 @@
     "id": "7zip",
     "name": "7-Zip",
     "category": "Utilities",
+    "description": "Archives",
     "sk": { "description": "Archívy" },
     "default": true,
     "install": [
@@ -25,6 +26,7 @@
     "id": "notepadplusplus",
     "name": "Notepad++",
     "category": "Utilities",
+    "description": "Text editor",
     "sk": { "description": "Textový editor" },
     "install": [
       { "type": "winget", "id": "Notepad++.Notepad++" },
@@ -57,6 +59,7 @@
     "id": "bitwarden",
     "name": "Bitwarden",
     "category": "Utilities",
+    "description": "Password manager",
     "sk": { "description": "Správca hesiel" },
     "install": [
       { "type": "winget", "id": "Bitwarden.Bitwarden" },
@@ -67,6 +70,7 @@
     "id": "qbittorrent",
     "name": "qBittorrent",
     "category": "Utilities",
+    "description": "Torrent downloads",
     "sk": { "description": "Sťahovanie torrentov" },
     "install": [
       { "type": "winget", "id": "qBittorrent.qBittorrent" },

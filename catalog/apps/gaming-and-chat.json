@@ -3,6 +3,7 @@
     "id": "steam",
     "name": "Steam",
     "category": "Gaming",
+    "description": "Game store and library",
     "sk": { "description": "Obchod a knižnica hier" },
     "install": [
       { "type": "winget", "id": "Valve.Steam" },
@@ -13,6 +14,7 @@
     "id": "epic",
     "name": "Epic Games Launcher",
     "category": "Gaming",
+    "description": "Game store and library",
     "sk": { "description": "Obchod a knižnica hier" },
     "install": [
       { "type": "winget", "id": "EpicGames.EpicGamesLauncher" },
@@ -34,6 +36,7 @@
     "id": "discord",
     "name": "Discord",
     "category": "Communication",
+    "description": "Voice and chat",
     "sk": { "description": "Hovory a chat" },
     "install": [
       { "type": "winget", "id": "Discord.Discord" },
@@ -44,6 +47,7 @@
     "id": "telegram",
     "name": "Telegram",
     "category": "Communication",
+    "description": "Messaging",
     "sk": { "description": "Správy" },
     "install": [
       { "type": "winget", "id": "Telegram.TelegramDesktop" },

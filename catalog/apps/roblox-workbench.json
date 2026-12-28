@@ -3,6 +3,7 @@
     "id": "roblox-studio",
     "name": "Roblox Studio",
     "category": "Development",
+    "description": "Make games for Roblox",
     "sk": { "description": "Tvorba hier pre Roblox" },
     "install": [
       {
@@ -15,6 +16,7 @@
     "id": "python314",
     "name": "Python 3.14",
     "category": "Development",
+    "description": "Python 3.14",
     "sk": { "description": "Python 3.14" },
     "install": [
       {
@@ -27,6 +29,7 @@
     "id": "claude-code",
     "name": "Claude Code",
     "category": "Development",
+    "description": "Claude in the terminal",
     "sk": { "description": "Claude v termináli" },
     "detect": {
       "command": "claude"
@@ -42,6 +45,7 @@
     "id": "vcredist-x64",
     "name": "Visual C++ 2015-2022 Redistributable (x64)",
     "category": "Development",
+    "description": "Libraries that other programs need",
     "sk": { "description": "Knižnice pre iné programy" },
     "detect": {
       "path": "C:/Windows/System32/vcruntime140_1.dll"

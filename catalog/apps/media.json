@@ -3,6 +3,7 @@
     "id": "vlc",
     "name": "VLC",
     "category": "Media",
+    "description": "Video player",
     "sk": { "description": "Prehrávač videa" },
     "install": [
       { "type": "winget", "id": "VideoLAN.VLC" },
@@ -24,6 +25,7 @@
     "id": "obs",
     "name": "OBS Studio",
     "category": "Media",
+    "description": "Recording and streaming",
     "sk": { "description": "Nahrávanie a streamovanie" },
     "install": [
       { "type": "winget", "id": "OBSProject.OBSStudio" },
@@ -34,6 +36,7 @@
     "id": "spotify",
     "name": "Spotify",
     "category": "Media",
+    "description": "Music",
     "sk": { "description": "Hudba" },
     "install": [
       { "type": "winget", "id": "Spotify.Spotify" },
@@ -44,6 +47,7 @@
     "id": "gimp",
     "name": "GIMP",
     "category": "Media",
+    "description": "Image editing",
     "sk": { "description": "Úprava obrázkov" },
     "install": [
       { "type": "winget", "id": "GIMP.GIMP" },

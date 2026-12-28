@@ -26,6 +26,7 @@
     "id": "chrome",
     "name": "Google Chrome",
     "category": "Browsers",
+    "description": "Google's web browser",
     "sk": { "description": "Webový prehliadač od Googlu" },
     "install": [
       { "type": "winget", "id": "Google.Chrome" },
