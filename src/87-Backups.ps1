@@ -52,13 +52,16 @@ function Step-FileQuery {
     $query = $Ui.FileQuery
     if ($query) {
         $ended = $query.Handle.IsCompleted
+        $problem = ''
         # The restore points are there first, the size of a folder may take a minute.
         if ($query.Values.Points) { $Ui.Points = $query.Values.Points; $query.Values.Points = $null; Update-BackupPoints }
         if (-not $ended) { return }
+        try { [void]$query.Shell.EndInvoke($query.Handle) } catch { $problem = [string]$_.Exception.GetBaseException().Message }
         $Ui.Files = @($query.Values.Files | Where-Object { $_ })
         $query.Shell.Dispose()
         $Ui.FileQuery = $null
         Update-BackupFiles
+        if ($problem) { Set-BackupError (Get-Text 'Saved files') $problem }
     } elseif ($Ui.FilesDue -and $Ui.Page -eq 'backups' -and -not $Ui.Running -and -not $Ui.FileJobs.Count) { Start-FileQuery }
 }
 

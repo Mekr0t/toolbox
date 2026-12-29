@@ -380,6 +380,11 @@ Check 'window-run: a failed step tells why, what to try, and copies nothing pers
     $lines = $mock.copied -split "`r`n"
     if ($lines[0] -ne 'Gamma' -or $lines[2] -ne 'Exit code: winget 0x8A150006 (SHELLEXEC_INSTALL_FAILED)' -or
         $lines[4] -notmatch '^Toolbox 9\.9, Windows 10\.0\.\d+') { throw $mock.copied }
+    $account = $env:USERNAME
+    try {
+        $env:USERNAME = 'Jo'
+        Assert-Text (Remove-PersonalText "denied for $env:COMPUTERNAME\jo, Jo and Jon") 'denied for %COMPUTERNAME%\%USERNAME%, Jo and Jon'
+    } finally { $env:USERNAME = $account }
     if ($lines[3] -ne 'Message: winget: %USERPROFILE%\AppData\a.log on %COMPUTERNAME% as %COMPUTERNAME%\%USERNAME% and %USERPROFILE%\x %SID%') { throw $lines[3] }
     if ($Ui.Run.Rows[0].Note.Text -ne 'Copied') { throw 'nothing said' }
     $mock.locked = 'CLIPBRD_E_CANT_OPEN'

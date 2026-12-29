@@ -271,6 +271,8 @@ function Get-OperationTitleText {
     # The file keeps English. A title made by Get-PlanTitle is translated here,
     # any other one, such as a preset name, is shown as it is.
     param([string] $Title)
+    # Retries of retries nest a little; thousands of them only in a file made by hand.
+    if ($Title.Length -gt 1000) { return $Title }
     if ($Title -match '^(Restore|Retry): (.+)$') {
         $rest = $Matches[2]
         if ($Matches[1] -eq 'Restore') { return Get-Text 'Restore: {0}' (Get-OperationTitleText $rest) }
@@ -367,7 +369,7 @@ function Get-RecordText {
                 if ($sum.Tweaks)  { Get-CountText $sum.Tweaks 'tweak' }
                 if ($sum.Scripts) { Get-CountText $sum.Scripts 'script' }
                 if ($sum.Failed) {
-                    if ($only -eq 'Scripts') { Get-PluralText $sum.Failed '{0} script failed' '{0} scripts failed' }
+                    if (($only -join ' ') -eq 'Scripts') { Get-PluralText $sum.Failed '{0} script failed' '{0} scripts failed' }
                     else { Get-PluralText $sum.Failed '{0} failed' '{0} failed' }
                 })
             ($counts -join ', ') + '.'

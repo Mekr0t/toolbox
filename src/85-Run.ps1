@@ -529,7 +529,10 @@ function Remove-PersonalText {
     $Text = $Text -replace '[A-Za-z]:[\\/]+Users[\\/]+(?!Public[\\/])[^\\/:*?"<>|\r\n]+(?=[\\/])', '%USERPROFILE%'
     foreach ($name in 'COMPUTERNAME', 'USERNAME') {
         $value = [Environment]::GetEnvironmentVariable($name)
-        if ("$value".Length -gt 2) { $Text = $Text -replace "(?<![\w-])$([regex]::Escape($value))(?![\w-])", "%$name%" }
+        if (-not $value) { continue }
+        # A name of one or two letters may be a word: only where an account stands.
+        $before = if ("$value".Length -gt 2) { '(?<![\w-])' } else { '(?<=[\w%-]\\)' }
+        $Text = $Text -replace "$before$([regex]::Escape($value))(?![\w-])", "%$name%"
     }
     $Text -replace 'S-1-5-21[-\d]+', '%SID%'
 }

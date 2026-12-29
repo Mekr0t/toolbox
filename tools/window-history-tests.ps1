@@ -117,6 +117,8 @@ Check 'window-history: every row says what it did and what can still be undone, 
         [void](New-FakeRun 'Fresh install' $today.AddMinutes(1) $key ('undo', 'undo', 'changed', 'same') @(& $install 'git', 'vlc', 'obs'))
         [void](New-FakeRun 'Mixed' $today.AddMinutes(2) $key ('changed', 'nothing') @((New-AppAction 'uninstall' 'obs' 'ok' $true $false), $script) 'cancelled')
         [void](New-FakeRun 'Both' $today.AddMinutes(3) $key ('restored') @(& $install 'git'))
+        # Not the script failed here.
+        [void](New-FakeRun ('Retry: ' * 3000 + 'x') $today.AddMinutes(4) $key @() @((New-AppAction 'update' 'git' 'failed'), $script) 'failed')
         [IO.File]::WriteAllText((Join-Path $Toolbox.HistoryDir '20200102-030405-aaaa.json'), '{ junk')
         $window = New-TestWindow
         # First what the record alone says: no undo count, nothing promised.
@@ -128,7 +130,9 @@ Check 'window-history: every row says what it did and what can still be undone, 
         if ($text -cmatch 'can (only )?be (un|in)|Undo|Uninstall \d' -or $text -notmatch '3 apps, 4 tweaks\.\|') { throw "before the look at the PC: $text" }
         $Ui.Running = $false
         Show-LoadedPage 'history'
-        Assert-Same (Get-HistoryText) (@(
+        $said = (Get-HistoryText) -split "`n"
+        if ($said[0] -notmatch '^Retry: .+\|today 00:04\|1 app, 1 script, 1 failed\. Updates and scripts cannot be undone\.\|Retry 1 failed$') { throw $said[0].Substring([Math]::Max($said[0].Length - 200, 0)) }
+        Assert-Same ($said[1..($said.Count - 1)] -join "`n") (@(
             'Both|today 00:03|1 app, 1 tweak. The tweaks are undone already. Apps can only be uninstalled.|Uninstall 1 app'
             'Mixed|today 00:02|Cancelled before the end. 1 app, 2 tweaks, 1 script. No tweak can be undone, one was changed later. Removed apps can be installed again. Scripts cannot be undone.|Install 1 app again'
             'Fresh install|today 00:01|3 apps, 4 tweaks. 2 tweaks can be undone, one was changed later, one is as before anyway. Apps can only be uninstalled.|Undo 2 tweaks, Uninstall 2 apps'

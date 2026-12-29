@@ -1,5 +1,5 @@
 {
-  "A dry run changes nothing": "Skúšobné spustenie nič nemení",
+  "A dry run changes nothing": "Skúšobný beh nič nemení",
   "A file from the server does not belong to this version of Toolbox, so it was not run.": "Súbor zo servera nepatrí k tejto verzii Toolboxu, preto sa nespustil.",
   "A policy of this PC keeps System Restore off": "Obnovovanie systému je na tomto počítači vypnuté zásadou",
   "A policy of Windows or of your organization blocked it.": "Zablokovala to zásada Windows alebo tvojej organizácie.",
@@ -351,7 +351,7 @@
   "Restore: {0}": "Obnovenie: {0}",
   "restored": "obnovené",
   "Restoring": "Obnovuje sa",
-  "Retry failed {0}": "Zopakovať neúspešné {0}",
+  "Retry failed {0}": "Zopakovať neúspešné ({0})",
   "Retry it to see the reason.": "Zopakuj to a dôvod sa ukáže.",
   "Retry {0} failed|Retry {0} failed": [
     "Zopakovať {0} neúspešnú",
@@ -370,7 +370,7 @@
   "Risk": "Riziko",
   "Run": "Spustiť",
   "Run scripts ({0})": "Spustiť skripty ({0})",
-  "Run the rest {0}": "Dokončiť zvyšok {0}",
+  "Run the rest {0}": "Dokončiť zvyšok ({0})",
   "Run {0}": "Spustiť {0}",
   "running": "prebieha",
   "Running the plan": "Vykonáva sa plán",
@@ -473,7 +473,7 @@
   "There was not enough free memory.": "Nebolo dosť voľnej pamäte.",
   "There was not enough free space on the disk.": "Na disku nebolo dosť voľného miesta.",
   "They bring back the whole system, not only the changes of Toolbox. Windows does it and restarts the PC.": "Vrátia celý systém, nielen zmeny z Toolboxu. Obnovu robí Windows a reštartuje počítač.",
-  "This also removes it from History. The tweaks of this run can then no longer be restored from here; Undo on the System tweaks page still works.": "Zmizne to aj z Histórie. Úpravy z tohto spustenia sa odtiaľto už nebudú dať obnoviť, Vrátiť na stránke Úpravy systému však bude fungovať ďalej.",
+  "This also removes it from History. The tweaks of this run can then no longer be restored from here; Undo on the System tweaks page still works.": "Zmizne to aj z Histórie. Úpravy z tohto behu sa odtiaľto už nebudú dať obnoviť, Vrátiť na stránke Úpravy systému však bude fungovať ďalej.",
   "This can take a minute or two": "Môže to trvať minútu až dve",
   "This history entry was deleted": "Tento záznam histórie bol zmazaný",
   "This is not a file that Toolbox saved": "Tento súbor neuložil Toolbox",
