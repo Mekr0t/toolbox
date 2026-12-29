@@ -386,6 +386,45 @@ Check 'run: the real runspace fills the steps and is reset by the next run' {
     @($Sync.Steps).Count -eq 0 -and $Sync.OperationId -eq ''
 }
 
+Check 'run: numbers no exit code can be, and what a crash leaves behind' {
+    # A damaged history file, or a size in the output of a tool.
+    foreach ($source in 'winget', 'choco') {
+        foreach ($code in 9999999999, 'abc', '99999999999999999999', 1.5, $true) {
+            $why = Get-FailureInfo (New-FailedAction @{ source = $source; exitCode = $code; installerCode = $code; error = 'x {0} }' })
+            if (-not $why.Cause -or $why.Code) { throw "$source $code : $($why.Code)" }
+            [void](Get-FailureLine $why)
+        }
+    }
+    Assert-Text (Get-FailureInfo (New-FailedAction @{ source = 'winget'; exitCode = 2316632070 })).Code 'winget 0x8A150006 (SHELLEXEC_INSTALL_FAILED)'
+    [void](Get-FailureInfo (New-FailedAction @{ error = 'x.exe failed (exit 9999999999)' }))
+    $StepAttempts = New-Object Collections.ArrayList
+    Start-Attempt 'winget'
+    Set-AttemptResult ([int]-1978335226) "Total size: 9999999999`nInstaller failed with exit code: 1603"
+    Assert-Text "$($StepAttempts[0].ExitCode) $($StepAttempts[0].InstallerCode)" '-1978335226 1603'
+
+    # A restore has no retry, neither live nor in the history.
+    if ((Get-RunSummary -Steps @(@{ Kind = 'revert'; Id = 't'; Status = 'failed' })).RetryCount) { throw 'a restore offers a retry' }
+
+    $Toolbox = New-PointSandbox
+    . $PointMocks
+    function Set-RecordResult { throw 'crash' }
+    $r = Invoke-Worker @((Step-Of 'install' $Toolbox.Manifest.apps[0]), (Step-Of 'install' $Toolbox.Manifest.apps[1]))
+    $op = Get-Newest
+    if (@($op.actions | Where-Object { $_.status -in 'running', 'pending' }).Count) { throw 'a step is left running' }
+    $r.Failed -and (Get-RunSummary -Operation $op).Failed -eq (Get-HistorySummary -Operation $op -Preview @()).Failed
+}
+
+Check 'run: the state of the power plan is read in the runspace of the window' {
+    $tweak = @($Toolbox.Manifest.tweaks | Where-Object { $_.detect.powerplan })[0]
+    $Toolbox = @{ Manifest = @{ tweaks = @($tweak) } }
+    $query = Start-TweakQuery
+    try {
+        if (-not $query.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'timed out' }
+        $state = $query.State.Found[[string]$tweak.id]
+    } finally { $query.Shell.Dispose() }
+    $state -and $state -eq (Get-TweakState $tweak)
+}
+
 Check 'run: the console history names the cause' {
     $Toolbox = New-Sandbox
     $op = New-Operation -Kind 'run' -Title 'Two' -Plan @((Step-Of 'install' @{ id = 'a'; name = 'A' }), (Step-Of 'install' @{ id = 'b'; name = 'B' }))

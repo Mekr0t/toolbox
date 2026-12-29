@@ -181,9 +181,10 @@ function Set-AttemptResult {
     # of a line, in any language: 'Installer failed with exit code: 1603'.
     foreach ($line in $lines) {
         if ($line -notmatch ':\s*(?:0x(?<hex>[0-9A-Fa-f]{8})|(?<number>\d{1,10}))(?:\s*$|\s+:)') { continue }
-        $number = if ($Matches.hex) { [Convert]::ToInt64($Matches.hex, 16) } else { [long]$Matches.number }
-        if ($number -gt [int]::MaxValue) { $number -= 4294967296 }
-        $attempt.InstallerCode = [int]$number
+        $digits = if ($Matches.hex) { [Convert]::ToInt64($Matches.hex, 16) } else { $Matches.number }
+        $number = ConvertTo-ExitCode $digits
+        if ($null -eq $number) { continue }   # a size or the like
+        $attempt.InstallerCode = $number
         $attempt.Line = $line
     }
 }
@@ -212,11 +213,21 @@ function Get-ErrorKind {
     ''
 }
 
+function ConvertTo-ExitCode {
+    # -> an [int], or nothing. Tool output and history files may hold any number.
+    param($Value)
+    $number = [long]0
+    if (-not [long]::TryParse([string]$Value, [ref]$number)) { return }
+    if ($number -gt [int]::MaxValue -and $number -le [uint32]::MaxValue) { $number -= 4294967296 }
+    if ($number -ge [int]::MinValue -and $number -le [int]::MaxValue) { [int]$number }
+}
+
 function Read-ExitMessage {
     # The message of Invoke-CheckedCli -> @{ Source; ExitCode }
     param([string] $Message)
     if ($Message -notmatch '^(?<tool>.+?) failed \(exit (?<code>-?\d{1,10})\)') { return }
-    @{ Source = ($Matches.tool -replace '^.*[\\/]' -replace '\.exe$').ToLower(); ExitCode = [int]$Matches.code }
+    $found = $Matches
+    @{ Source = ($found.tool -replace '^.*[\\/]' -replace '\.exe$').ToLower(); ExitCode = ConvertTo-ExitCode $found.code }
 }
 
 function Set-RecordResult {
@@ -260,6 +271,8 @@ function Set-RecordResult {
 function Get-CodeText {
     # 'winget 0x8A150006 (SHELLEXEC_INSTALL_FAILED)', 'choco exit 1' or ''
     param([string] $Source, $ExitCode, $InstallerCode)
+    $ExitCode = ConvertTo-ExitCode $ExitCode
+    $InstallerCode = ConvertTo-ExitCode $InstallerCode
     if (-not $ExitCode) { return '' }
     $number = { param($n) if ($n -lt -65535) { '0x{0:X8}' -f [int]$n } else { "exit $n" } }
     $text = "$Source $(& $number $ExitCode)".Trim()
@@ -284,6 +297,8 @@ function Get-InstallerKey {
 function Get-FailureKey {
     # The key in $FailureTexts, or '' when the cause is not known.
     param([string] $Source, $ExitCode, $InstallerCode, [string] $ErrorKind, [string] $Message, [string] $Line)
+    $ExitCode = ConvertTo-ExitCode $ExitCode
+    $InstallerCode = ConvertTo-ExitCode $InstallerCode
     if ($ExitCode) {
         $key = ''
         if ($Source -eq 'winget') { $key = [string]@($WingetErrors[('0x{0:X8}' -f [int]$ExitCode)])[1] }
@@ -418,7 +433,10 @@ function Get-RunSummary {
             if ($span -ge 0) { $sum.Seconds = $span + [double]$Operation.pointSeconds }
         } catch { }   # never finished: what the steps took
     } else {
-        $sum.RetryCount = @($all | Where-Object { $_.Kind -ne 'point' -and ($_.Status -eq 'failed' -or $_.Reason -in 'cancelled', 'stopped') }).Count
+        # A restore is restored again instead, as Get-RetryActions has it.
+        if ($all.Kind -notcontains 'revert') {
+            $sum.RetryCount = @($all | Where-Object { $_.Kind -ne 'point' -and ($_.Status -eq 'failed' -or $_.Reason -in 'cancelled', 'stopped') }).Count
+        }
         if (@($all | Where-Object { $_.Reason -eq 'cancelled' }).Count) { $state = 'cancelled' }
         elseif (@($all | Where-Object { $_.Reason -eq 'stopped' }).Count) { $state = 'interrupted' }
     }

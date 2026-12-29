@@ -17,7 +17,7 @@ $BackupQueryFunctions = 'Get-ItemProp', 'Get-AppWingetId', 'Get-ShownText', 'Res
 
 # Get-RestorePreview takes about half a second for every tweak of the catalog, so
 # a page full of runs needs a runspace too: these functions and $Toolbox.
-$PreviewQueryFunctions = 'ConvertTo-Hashtable', 'Get-ItemProp', 'Write-Log', 'Set-AttemptResult', 'Invoke-Cli', 'Invoke-CheckedCli',
+$PreviewQueryFunctions = 'ConvertTo-Hashtable', 'Get-ItemProp', 'Write-Log', 'ConvertTo-ExitCode', 'Set-AttemptResult', 'Invoke-Cli', 'Invoke-CheckedCli',
     'Test-OperationId', 'Get-OperationPath', 'Read-Operation', 'Get-OperationList', 'Get-ToolboxMutexName', 'Get-OperationStatus',
     'Get-TweakBackupPath', 'Read-BackupText', 'ConvertTo-RegData', 'Get-RegComparable', 'Get-RegSnapshot',
     'Get-ServiceDelayed', 'Get-ServiceState', 'Get-TaskParams', 'Get-TaskState', 'Get-PowerPlanState', 'Get-HibernationState',

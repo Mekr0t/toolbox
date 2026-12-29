@@ -68,13 +68,14 @@ function Step-VersionQuery {
 
 # --- states of the tweaks ----------------------------------------------------
 
+$TweakQueryFunctions = 'Get-ItemProp', 'ConvertTo-Hashtable', 'Write-Log', 'ConvertTo-ExitCode', 'Set-AttemptResult', 'Invoke-Cli', 'Invoke-CheckedCli', 'ConvertTo-RegData',
+    'Get-RegComparable', 'Get-RegSnapshot', 'Get-ServiceDelayed', 'Get-ServiceState', 'Get-TaskParams', 'Get-TaskState', 'Get-PowerPlanState',
+    'Get-HibernationState', 'Test-RegistryEntry', 'Get-TweakState'
+
 function Start-TweakQuery {
     # Reads every tweak in a runspace of its own.
     $state = [hashtable]::Synchronized(@{ Stop = $false; Process = $null; Found = [hashtable]::Synchronized(@{}); Kind = 'states' })
-    $names = 'Get-ItemProp', 'ConvertTo-Hashtable', 'Invoke-Cli', 'Invoke-CheckedCli', 'ConvertTo-RegData', 'Get-RegComparable',
-        'Get-RegSnapshot', 'Get-ServiceDelayed', 'Get-ServiceState', 'Get-TaskParams', 'Get-TaskState', 'Get-PowerPlanState',
-        'Get-HibernationState', 'Test-RegistryEntry', 'Get-TweakState'
-    $prelude = ($names | ForEach-Object { "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}" }) -join "`n"
+    $prelude = ($TweakQueryFunctions | ForEach-Object { "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}" }) -join "`n"
     $body = @'
 foreach ($tweak in $Tweaks) {
     if ($State.Stop) { return }

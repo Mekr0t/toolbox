@@ -27,7 +27,7 @@ $WorkerFunctions = @(
     'Test-ItemPayloads', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Get-RestorePlan', 'Restore-BackupText',
     'Get-EntryVerdict', 'Get-BackupVerdict', 'Test-OtherUserAction', 'Assert-RevertRecord',
     'Invoke-RevertAction', 'Set-RestoredFlags', 'Test-QueryGone', 'Wait-StoppedQueries',
-    'Start-Attempt', 'Set-AttemptResult', 'Set-AttemptError', 'Get-ErrorKind', 'Read-ExitMessage', 'Set-RecordResult',
+    'Start-Attempt', 'Set-AttemptResult', 'Set-AttemptError', 'Get-ErrorKind', 'ConvertTo-ExitCode', 'Read-ExitMessage', 'Set-RecordResult',
     'Get-CodeText', 'Get-InstallerKey', 'Get-FailureKey', 'Get-FailureInfo', 'Get-FailureLine',
     'New-RunStep', 'Start-RunStep', 'Complete-RunStep'
 )
@@ -438,6 +438,8 @@ $WorkerBody = {
         if ($operation) {
             foreach ($record in $operation.actions) {
                 if ($record.status -eq 'pending') { $record.status = 'skipped' }
+                # Only after a crash of this script.
+                if ($record.status -eq 'running') { $record.status = 'failed'; if (-not $record.error) { $record.error = 'interrupted' } }
             }
             $operation.finished = [DateTime]::UtcNow.ToString('o')
             try { Save-Operation $operation; $Sync.OperationId = $operation.id }

@@ -545,7 +545,7 @@ function Get-TweakPreview {
         elseif (-not (Test-ActionRestorable $Action)) { 'nothing' }
         elseif ($other) { 'otheruser' }
         elseif (-not $readable) { 'unknown' }
-        elseif (-not $entries.Count) { if ($Action.undoPayload) { 'restorable' } else { 'nothing' } }
+        elseif (-not $entries.Count) { Assert-RevertRecord $Action; if ($Action.undoPayload) { 'restorable' } else { 'nothing' } }
         else {
             Assert-RevertRecord $Action
             $found = @(for ($i = 0; $i -lt $entries.Count; $i++) { Get-EntryVerdict $entries[$i] $now[$i].State })

@@ -521,10 +521,12 @@ Check 'backups: only Windows itself and checked folders are opened' {
 
 Check 'backups: the previews of the page run in a runspace of their own' {
     # What a list lacks would only show on the path that needs it.
-    foreach ($names in $BackupQueryFunctions, $PreviewQueryFunctions) {
+    foreach ($names in $BackupQueryFunctions, $PreviewQueryFunctions, $TweakQueryFunctions, $WorkerFunctions) {
         foreach ($name in $names) {
             foreach ($call in (Get-Command $name -CommandType Function).ScriptBlock.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
                 $other = $call.GetCommandName()
+                # Only for recorded states, which the Tweaks page does not ask about.
+                if ($other -eq 'Get-PreviewEntryState' -and [object]::ReferenceEquals($names, $TweakQueryFunctions)) { continue }
                 if ($other -and $names -notcontains $other -and (Test-Path "function:$other") -and (Get-Command $other).ScriptBlock.File -like "$root\src\*") {
                     throw "$name needs $other"
                 }
