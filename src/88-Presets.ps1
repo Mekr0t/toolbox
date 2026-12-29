@@ -111,6 +111,9 @@ function Convert-PresetError {
         '^the file is larger than 1 MB'  { return Get-Text 'the file is larger than 1 MB, not a Toolbox list' }
         '^the file is not valid JSON$'   { return Get-Text 'the file is not valid JSON' }
         '^the file is not a Toolbox list$' { return Get-Text 'the file is not a Toolbox list' }
+        '^"name" must be text$'         { return Get-Text '"name" must be text' }
+        '^"(apps|tweaks|scripts)" must be a list of ids$' { return Get-Text '"{0}" must be a list of ids' $Matches[1] }
+        '^file not found'                { return Get-Text 'the file was not found' }
         '^unsupported list schema'       { return Get-Text 'unsupported list schema, expected "schema": 1' }
         '^There can be no more than 100' { return Get-Text 'There can be no more than 100 own presets' }
         '^Your presets are too big'      { return Get-Text 'Your presets are too big for one file' }
@@ -515,7 +518,10 @@ function Test-PageHeld {
     $page = Get-CurrentPage
     if ($page -eq 'preset-edit') {
         if ($Ui.PresetEdit) { return $false }
-        Show-Page 'presets'   # Ctrl+Tab goes through all pages
+        # Ctrl+Tab goes through all pages: past the closed editor, either way.
+        $at = [Array]::IndexOf($PageNames, 'preset-edit')
+        $next = if ($Ui.Page -eq $PageNames[$at - 1]) { $PageNames[($at + 1) % $PageNames.Count] } else { 'presets' }
+        Show-Page $next
         return $true
     }
     if ($Ui.Page -ne 'preset-edit' -or -not (Test-PresetDirty)) { return $false }
@@ -540,11 +546,14 @@ function Import-Preset {
     Set-PresetError ''
     $name = if ($list.Name) { $list.Name } else { [IO.Path]::GetFileNameWithoutExtension($Path) }
     $preset = @{ Id = ''; Name = ConvertTo-PresetName $name; Unknown = @() }
+    $lost = 0
     foreach ($kind in $PresetKinds) {
-        $unknown = @($list.Unknown | Where-Object { $_ -like "${kind}:*" -and (Test-PresetItemId $_.Substring($kind.Length + 1)) })
+        $unknown = @($list.UnknownIds[$kind] | Where-Object { Test-PresetItemId $_ } | ForEach-Object { "${kind}:$_" })
+        $lost += $list.UnknownIds[$kind].Count - $unknown.Count
         $preset[$kind] = @($list[$kind] | Where-Object { Test-PresetItemId $_ } | Select-Object -First $PresetIdMost)
         $preset.Unknown += @($unknown | Select-Object -First ($PresetIdMost - $preset[$kind].Count))
     }
+    if ($lost) { Add-LogLine 'warn' "$lost entries of the list are not ids and were left out." }
     Open-PresetEditor $preset
 }
 

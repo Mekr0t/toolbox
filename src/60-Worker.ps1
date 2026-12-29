@@ -5,7 +5,7 @@
 # repainting. The worker touches no WPF object -- it writes to $Sync only.
 
 $WorkerFunctions = @(
-    'Write-Log', 'Set-Status', 'Test-Cmd', 'Get-RemoteText', 'Invoke-Cli', 'Invoke-CheckedCli',
+    'Write-Log', 'Set-Status', 'Test-Cmd', 'Read-WebBytes', 'Get-RemoteText', 'Invoke-Cli', 'Invoke-CheckedCli',
     'ConvertTo-Hashtable', 'Get-ItemProp', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash',
     'Get-WingetPath', 'Initialize-Winget', 'Install-ViaWinget', 'Uninstall-ViaWinget',
     'Register-RestartCode', 'Start-InstallerGuard', 'Stop-InstallerGuard', 'Update-ViaWinget', 'Update-CatalogApp', 'Get-AppWingetId',

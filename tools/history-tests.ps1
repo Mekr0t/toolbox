@@ -668,6 +668,17 @@ Check 'history: files from before the first lockdown are not trusted' {
         if ($said.Count -or @(Get-OperationList).Count -ne ($listed + 1)) { throw 'second run distrusted its own files' }
     }
 
+    # A saved copy that was there before the lockdown is put aside, a good one stays.
+    $script = Join-Path $Toolbox.DataDir 'offline\toolbox.ps1'
+    foreach ($known in $false, $true) {
+        [void][IO.Directory]::CreateDirectory((Split-Path $script))
+        [IO.File]::WriteAllText($script, 'planted')
+        $state[(Split-Path $script)] = $known
+        Protect-ToolboxData
+        if ([IO.File]::Exists($script) -ne $known) { throw "offline folder, protected $known" }
+    }
+    if (@([IO.Directory]::GetDirectories($Toolbox.DataDir, 'offline.untrusted-*')).Count -ne 1) { throw 'the planted copy is gone' }
+
     # The owner and the inheritance flag decide.
     $good = New-ToolboxAcl
     $inherits = New-ToolboxAcl; $inherits.SetAccessRuleProtection($false, $false)

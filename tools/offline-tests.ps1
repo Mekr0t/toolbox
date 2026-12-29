@@ -7,7 +7,8 @@ $CheckGroup = 'offline'
 if ($CheckGroup -notin $Group) { return }
 
 function Start-OfflineSite {
-    <#  Mode: ok, drop (no answer), error (500), missing (404) or slow. Bad holds
+    <#  Mode: ok, drop (no answer), error (500), missing (404), slow, or stall and
+        cut after the first bytes. Bad holds
         served paths with another content, Broken paths that answer 500. #>
     param([string] $Folder)
     $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
@@ -36,6 +37,7 @@ function Start-OfflineSite {
                 elseif ($options.Mode -eq 'missing' -or -not $body) { $status = '404 Not Found'; $body = [byte[]]@(120) }
                 $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: text/plain; charset=utf-8`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
                 $stream.Write($head, 0, $head.Length)
+                if ($options.Mode -in 'stall', 'cut') { $stream.Write($body, 0, 3); $stream.Flush(); if ($options.Mode -eq 'stall') { Start-Sleep -Seconds $options.Delay }; continue }
                 $stream.Write($body, 0, $body.Length)
             } catch { } finally { $client.Close() }
         }
@@ -115,7 +117,7 @@ Check 'offline: the copy is complete, checked, and fetched only once' {
     Set-Site
     if ((Save-OfflineCopy) -or $site.Options.Asked.Count) { throw 'a complete copy was fetched again' }
     [IO.File]::ReadAllText((Get-OfflinePath 'saved.json')) -ceq $mark -and
-    [IO.File]::Exists((Join-Path $Toolbox.DataDir 'offline\toolbox.ps1')) -and -not [IO.File]::Exists((Join-Path $Toolbox.DataDir 'offline\lock'))
+    [IO.File]::Exists((Join-Path $Toolbox.DataDir 'offline\toolbox.ps1'))
 }
 
 Check 'offline: an unfinished copy keeps the old one, and the next start finishes it' {
@@ -235,6 +237,21 @@ Check 'offline: a silent server is waited for once, and not for a minute' {
     Start-Sleep -Milliseconds 3500   # the server finishes its nap
     Write-Host ('        (first {0:n1} s, the other {1} files {2:n1} s)' -f $first, $Toolbox.Files.Count, $rest) -ForegroundColor DarkGray
     $first -lt 12 -and $rest -lt 5
+}
+
+Check 'offline: a download that breaks off or stalls falls back too' {
+    $Toolbox = New-OfflineSandbox -Saved
+    Set-Site 'cut'
+    if (-not (Get-RemoteText 'manifest.json') -or -not $Toolbox.Offline -or $Toolbox.WebError -notmatch 'broke off|connection') { throw "cut: $($Toolbox.WebError)" }
+    $Toolbox.WebError = ''; $Toolbox.Offline = $null
+    Set-Site 'stall'
+    $site.Options.Delay = 13
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $text = Get-RemoteText 'manifest.json'
+    $seconds = $watch.Elapsed.TotalSeconds
+    Start-Sleep -Milliseconds 3500
+    Set-Site
+    $text -and $Toolbox.Offline -and $seconds -lt 12
 }
 
 Check 'offline: a wrong answer never falls back to the copy' {

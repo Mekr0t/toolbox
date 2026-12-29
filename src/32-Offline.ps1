@@ -66,10 +66,11 @@ function Save-OfflineCopy {
     $root = Join-Path $Toolbox.DataDir 'offline'
     $key = $Toolbox.SelfHash.Substring(0, 16)
     $own = Join-Path $root $key
-    foreach ($folder in $root, $own, (Join-Path $own 'payloads')) { Protect-OfflineFolder $folder }
     # Two windows must not save, or remove, at the same time.
-    $lock = New-Object IO.FileStream((Join-Path $root 'lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+    $gate = New-Object Threading.Mutex($false, "$(Get-ToolboxMutexName)-copy")
+    if (-not (Enter-ToolboxMutex $gate)) { $gate.Dispose(); throw 'another window is saving it' }
     try {
+        foreach ($folder in $root, $own, (Join-Path $own 'payloads')) { Protect-OfflineFolder $folder }
         $mark = Get-OfflinePath 'saved.json'
         $wrote = $false
         foreach ($name in @($Toolbox.Files.Keys | Sort-Object) + 'toolbox.ps1') {
@@ -96,7 +97,7 @@ function Save-OfflineCopy {
         # Of a run that was killed while it wrote.
         foreach ($left in [IO.Directory]::GetFiles($root, 'toolbox.ps1.*.tmp')) { [IO.File]::Delete($left) }
         $wrote
-    } finally { $lock.Dispose() }
+    } finally { $gate.ReleaseMutex(); $gate.Dispose() }
 }
 
 function Test-CatalogMismatch {

@@ -163,7 +163,7 @@ function Update-OfflineViews {
     $Ui.NoCatalogBox.Visibility = if ($empty) { 'Visible' } else { 'Collapsed' }
     foreach ($name in 'Tabs', 'PageHead') { $Ui[$name].Visibility = if ($empty) { 'Collapsed' } else { 'Visible' } }
     if ($empty) { $Ui.SearchArea.Visibility = 'Collapsed'; $Ui.NoCatalogText.Text = Get-NoCatalogText $state }
-    $Ui.BarBox.Visibility = if ($empty -and -not $Ui.Running) { 'Collapsed' } else { 'Visible' }
+    Update-BarShown
     foreach ($page in $NavPages) {
         $button = $Ui[(Get-NavName $page)]
         $button.IsEnabled = -not $missing -or $page -in $PlainPages
@@ -186,9 +186,9 @@ function Update-OfflineViews {
 
 # --- saving the copy ---------------------------------------------------------
 
-$OfflineCopyFunctions = 'Get-OfflinePath', 'Get-OfflineText', 'Protect-OfflineFolder', 'Save-OfflineCopy', 'Get-RemoteText', 'Remove-Bom',
+$OfflineCopyFunctions = 'Get-OfflinePath', 'Get-OfflineText', 'Protect-OfflineFolder', 'Save-OfflineCopy', 'Read-WebBytes', 'Get-RemoteText', 'Remove-Bom',
     'Get-TextHash', 'Assert-ContentHash', 'Write-AtomicFile', 'New-ToolboxAcl', 'Test-ToolboxAcl', 'Test-FolderProtected',
-    'Set-FolderAcl', 'Reset-FileAcl', 'Assert-NotReparsePoint'
+    'Set-FolderAcl', 'Reset-FileAcl', 'Assert-NotReparsePoint', 'Get-ToolboxMutexName', 'Enter-ToolboxMutex'
 
 function Test-CopyWanted {
     # Only a built script from a web server; a folder base is a copy already. A

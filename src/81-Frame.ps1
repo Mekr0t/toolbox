@@ -299,7 +299,7 @@ function Start-CatalogCheck {
     # Fetches the manifest again in a runspace of its own; the window stays free.
     # Asks the server, not the saved copy. A missing catalog is brought along.
     if ($Ui.Check) { return }
-    $prelude = ('Get-RemoteText', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash', 'ConvertTo-Hashtable', 'ConvertTo-Catalog' | ForEach-Object {
+    $prelude = ('Read-WebBytes', 'Get-RemoteText', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash', 'ConvertTo-Hashtable', 'ConvertTo-Catalog' | ForEach-Object {
         "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}"
     }) -join "`n"
     $body = @'

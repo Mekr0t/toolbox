@@ -22,7 +22,8 @@ function Read-ListFile {
     }
     if ($null -ne $data.name -and $data.name -isnot [string]) { throw '"name" must be text' }
 
-    $list = @{ Name = [string]$data.name -replace '[\x00-\x1f]', ' '; Unknown = @() }
+    $list = @{ Name = [string]$data.name -replace '[\x00-\x1f]', ' '; Unknown = @(); UnknownIds = @{} }
+    $unknown = New-Object Collections.ArrayList   # shortened, to be shown
     if ($list.Name.Length -gt 80) { $list.Name = $list.Name.Substring(0, 80) }
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
         $property = $data.PSObject.Properties[$kind]
@@ -34,16 +35,20 @@ function Read-ListFile {
         $known = @{}
         foreach ($item in @($Catalog[$kind])) { $known[[string]$item.id] = [string]$item.id }
         $seen = @{}
+        $foreign = New-Object Collections.ArrayList
         $list[$kind] = @(foreach ($id in $values) {
             if ($id -isnot [string]) { throw "`"$kind`" must be a list of ids" }
             if ($seen.ContainsKey($id)) { continue }
             $seen[$id] = $true
             if ($known.ContainsKey($id)) { $known[$id]; continue }
+            [void]$foreign.Add($id)
             $shown = $id -replace '[\x00-\x1f]', ' '
             if ($shown.Length -gt 60) { $shown = $shown.Substring(0, 60) + '...' }
-            $list.Unknown += "${kind}:$shown"
+            [void]$unknown.Add("${kind}:$shown")
         })
+        $list.UnknownIds[$kind] = @($foreign)
     }
+    $list.Unknown = @($unknown)
     $list
 }
 

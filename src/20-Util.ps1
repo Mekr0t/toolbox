@@ -50,6 +50,32 @@ function Assert-ContentHash {
     }
 }
 
+function Read-WebBytes {
+    <#  A whole file, or an exception: also when the server falls silent in the
+        middle or hangs up early, which Invoke-WebRequest waits for or overlooks.
+        -Seconds is the longest silence, -MostSeconds the whole transfer. #>
+    param([string] $Url, [int] $Seconds, [int] $MostSeconds = 120)
+    $request = [Net.WebRequest]::Create($Url)
+    $request.Timeout = $request.ReadWriteTimeout = $Seconds * 1000
+    $request.UserAgent = 'Mozilla/5.0 (Windows NT) WindowsPowerShell/5.1'
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $response = $request.GetResponse()
+    try {
+        $stream = $response.GetResponseStream()
+        $memory = New-Object IO.MemoryStream
+        $buffer = [byte[]]::new(65536)
+        while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $memory.Write($buffer, 0, $read)
+            if ($watch.Elapsed.TotalSeconds -gt $MostSeconds) { throw 'The download took too long.' }
+        }
+        if ($response.ContentLength -ge 0 -and $memory.Length -ne $response.ContentLength) { throw 'The server broke off the download.' }
+    } catch {
+        # As the same kind of error, whatever went wrong on the way.
+        throw (New-Object Net.WebException($_.Exception.GetBaseException().Message, [Net.WebExceptionStatus]::ReceiveFailure))
+    } finally { $request.Abort(); $response.Dispose() }
+    , $memory.ToArray()
+}
+
 function Get-RemoteText {
     <#  Fetches a text resource relative to the Toolbox content base (or
         absolute). A base that is not http(s) is treated as a directory and read
@@ -80,9 +106,11 @@ function Get-RemoteText {
         # A server that was just silent is not waited for again; only a check asks it.
         if ($saved -and $Toolbox.WebError) { $Toolbox.Offline = @{ Date = Get-OfflineDate }; return $saved }
         try {
-            # Until the answer begins, not for the whole file.
-            $seconds = if (-not $checked) { 60 } elseif ($saved -or $WebOnly -or $Toolbox.WebError) { 10 } else { 20 }
-            $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec $seconds
+            # Checked files are always UTF-8, whatever charset the server claims.
+            $text = if ($checked) {
+                $seconds = if ($saved -or $WebOnly -or $Toolbox.WebError) { 10 } else { 20 }
+                Remove-Bom ([Text.Encoding]::UTF8.GetString((Read-WebBytes $url $seconds)))
+            } else { Remove-Bom (Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 60).Content }
         } catch {
             if (-not $checked -or $WebOnly) { throw }
             $Toolbox.WebError = [string]$_.Exception.GetBaseException().Message
@@ -90,9 +118,6 @@ function Get-RemoteText {
             $Toolbox.Offline = @{ Date = Get-OfflineDate }
             return $saved
         }
-        # Checked files are always UTF-8, whatever charset the server claims.
-        $text = if ($checked) { Remove-Bom ([Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())) }
-                else { Remove-Bom $response.Content }
     }
     if ($checked) {
         Assert-ContentHash -Path $Path -Text ([string]$text)

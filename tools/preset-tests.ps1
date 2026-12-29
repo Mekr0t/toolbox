@@ -437,6 +437,29 @@ Check 'presets: a run locks what changes something, not looking' {
     @(Get-AllPresets)[0].Name -eq 'Other'
 }
 
+Check 'presets: ids of another catalog survive an import, and Ctrl+Tab gets past the editor' {
+    $Toolbox = New-ListSandbox
+    . $PresetMocks
+    $window = New-ListWindow
+    $long = 'x' * 64
+    $file = Join-Path $Toolbox.DataDir 'in.json'
+    [IO.File]::WriteAllText($file, (@{ schema = 1; name = 'Other'; apps = @('gamma', $long, 'not an id', ('y' * 65)); tweaks = @(); scripts = @() } | ConvertTo-Json))
+    Import-Preset $file
+    if ($Ui.Page -ne 'preset-edit' -or $Ui.BarBox.Visibility -ne 'Collapsed') { throw "the editor: $($Ui.Page) $($Ui.BarBox.Visibility)" }
+    Invoke-Click $Ui.BtnEditSave
+    $own = @(Get-AllPresets)[0]
+    Assert-Text ($own.Unknown -join ' ') "apps:$long"
+    if ((Get-LogText) -notmatch '2 entries of the list are not ids') { throw (Get-LogText) }
+    if ($Ui.BarBox.Visibility -ne 'Visible') { throw 'the bar stayed away' }
+
+    $at = [Array]::IndexOf($PageNames, 'preset-edit')
+    Show-Page 'presets'
+    $Ui.Tabs.SelectedIndex = $at
+    if ($Ui.Page -ne $PageNames[($at + 1) % $PageNames.Count]) { throw "forward: $($Ui.Page)" }
+    $Ui.Tabs.SelectedIndex = $at
+    $Ui.Page -eq 'presets'
+}
+
 Check 'presets: the empty pages lead here, and a window without presets says so' {
     $Toolbox = New-ListSandbox
     . $PresetMocks

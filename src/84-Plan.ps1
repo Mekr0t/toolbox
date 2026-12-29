@@ -606,14 +606,20 @@ function Update-PlanAsk {
     $Ui.BtnAskDrop.Content = Get-Text 'Also remove {0}' $users
 }
 
+function Update-BarShown {
+    # Gone where it has nothing to say: beside the editor, which needs the room,
+    # and on the page that stands in for a missing catalog.
+    $quiet = ($Ui.Page -eq 'preset-edit' -and $Ui.LogPanel.Visibility -ne 'Visible') -or ($Toolbox.NoCatalog -and $Ui.Page -notin $PlainPages)
+    $Ui.BarBox.Visibility = if ($quiet -and -not $Ui.Running) { 'Collapsed' } else { 'Visible' }
+}
+
 function Update-PlanBar {
     # Two modes: the plan, or the status of a run and of the window. The page of
     # the run says all that itself; elsewhere a button leads back to it.
     if (-not $Ui.BarBox) { return }
     $n = $Ui.Plan.Count
     $away = $Ui.Page -ne 'run'
-    # The editor needs the room; the bar stays when it has something to say or to close.
-    $Ui.BarBox.Visibility = if ($Ui.Page -eq 'preset-edit' -and -not $Ui.Running -and $Ui.LogPanel.Visibility -ne 'Visible') { 'Collapsed' } else { 'Visible' }
+    Update-BarShown
     $on = $n -and -not $Ui.Running -and $away
     foreach ($name in 'PlanBox', 'PlanButtons') { $Ui[$name].Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
     $Ui.StatusBox.Visibility = if ($on -or -not $away) { 'Collapsed' } else { 'Visible' }
