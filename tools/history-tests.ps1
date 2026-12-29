@@ -17,15 +17,18 @@ function New-Sandbox {
 
 function Invoke-Worker {
     # The real worker body, on this thread, so mocks in the caller apply.
-    param([object[]] $Plan, [string] $Restore, [switch] $Apps, [string] $Retry)
+    param([object[]] $Plan, [string] $Restore, [switch] $Apps, [string] $Retry, [switch] $RestorePoint)
     $Sync = @{ Cancel = $false; Busy = $true; Done = 0; Progress = 0; Total = 0; Failed = 0
-               Status = ''; Error = ''; LogFile = $null
+               Status = ''; Error = ''; LogFile = $null; Started = $false; RestorePoint = ''; RestorePointError = ''
                LogQueue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]') }
     $PlanTitle = ''
     $RestoreRequest = if ($Restore) { @{ Id = $Restore; Apps = [bool]$Apps } }
     $RetryRequest = if ($Retry) { @{ Id = $Retry } }
+    # A local of the same name: the worker reads it as the runspace variable.
+    $RestorePoint = [bool]$RestorePoint
     & $WorkerBody | Out-Null
-    @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n") }
+    @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n")
+       Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError }
 }
 
 function Get-Newest { @(Get-OperationList)[0] }

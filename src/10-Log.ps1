@@ -15,6 +15,9 @@ $Sync = [hashtable]::Synchronized(@{
     Failed   = 0
     Error    = ''
     Status   = 'Idle'
+    Started  = $false      # the first step of the run has begun
+    RestorePoint = ''      # '' (not asked), 'created', 'failed'
+    RestorePointError = ''
     LogFile  = $Toolbox.LogFile
     StoppedQueries = @()   # update queries that may still be ending, see 65-Updates
 })

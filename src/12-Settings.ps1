@@ -13,6 +13,8 @@ $SettingRules = [ordered]@{
     compact   = @{ Default = $false }
     navOpen   = @{ Default = $true }
     maximized = @{ Default = $false }
+    restorePoint = @{ Default = $true }
+    confirmRisk  = @{ Default = $true }
     width     = @{ Default = 1280; Min = 960; Max = 10000 }
     height    = @{ Default = 800;  Min = 640; Max = 10000 }
     # A list: ids of the favourite apps.

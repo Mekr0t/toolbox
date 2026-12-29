@@ -155,9 +155,48 @@ $WorkerBody = {
             $Sync.Total = $total
         }
 
+        # The script of the plan goes first. The console keeps its own order.
+        $isPoint = { $_.Kind -eq 'script' -and $_.Item.id -eq 'restore-point' }
+        if ($Toolbox.Mode -notin 'headless', 'retry') {
+            $Plan = @(@($Plan | Where-Object $isPoint) + @($Plan | Where-Object { -not (& $isPoint) }))
+        }
+
+        $pointMade = $false
+        if ($RestorePoint -and -not $source -and -not $RetryRequest) {
+            if ($Toolbox.DryRun) {
+                Write-Log '[dry run] would create a restore point' 'warn'
+            } else {
+                if (-not $Sync.Cancel) {
+                    $Sync.Status = 'Creating a restore point'
+                    try {
+                        $script = @(if ($Toolbox.Manifest) { $Toolbox.Manifest.scripts }) |
+                            Where-Object { $_.id -eq 'restore-point' } | Select-Object -First 1
+                        if (-not $script) { throw 'the catalog has no restore-point script' }
+                        [void](Invoke-CatalogScript $script)
+                        $pointMade = $true
+                        $Sync.RestorePoint = 'created'
+                    } catch {
+                        # No history entry: nothing was changed, and the window asks what now.
+                        $Sync.RestorePoint = 'failed'
+                        $Sync.RestorePointError = ([string]$_.Exception.Message -replace '\s*[\r\n]+\s*', ' ').Trim()
+                        $Sync.Failed = 1
+                        $Sync.Status = 'The restore point could not be created'
+                        Write-Log "The restore point could not be created: $($Sync.RestorePointError). Nothing was changed." 'err'
+                        return
+                    }
+                }
+                if ($Sync.Cancel) {
+                    $Sync.Status = 'Cancelled'
+                    Write-Log 'Cancelled by user. Nothing was changed.' 'warn'
+                    return
+                }
+            }
+        }
+
         if (-not $title) { $title = Get-PlanTitle $Plan }
         if (-not $Toolbox.DryRun) {
             $operation = New-Operation -Kind $kind -Title $title -SourceId $sourceId -Plan $Plan
+            if ($pointMade) { $operation.restorePoint = $true }
             for ($i = 0; $i -lt $total; $i++) {
                 if (@($Plan)[$i].Kind -notin $appKinds) { continue }
                 $id = [string]@($Plan)[$i].Item.id
@@ -193,6 +232,7 @@ $WorkerBody = {
         foreach ($action in $Plan) {
             if ($Sync.Cancel) { Write-Log 'Cancelled by user.' 'warn'; break }
             $index++
+            $Sync.Started  = $true
             $Sync.Done     = $index
             $Sync.Progress = [int]((($index - 1) / [Math]::Max($total, 1)) * 100)
             $label = if ($action.Item -is [hashtable]) { $action.Item['name'] } else { '' }
@@ -201,7 +241,7 @@ $WorkerBody = {
             $appId = if ($action.Kind -in $appKinds) { [string]$action.Item.id }
             $present = $null
             if ($action.Kind -eq 'install' -and -not $source -and $appId -and
-                ($done[$appId] -or (-not $Toolbox.Reinstall -and $found[$appId] -eq $true))) {
+                ($done[$appId] -or (-not $Toolbox.Reinstall -and -not $action.Reinstall -and $found[$appId] -eq $true))) {
                 $version = [string]$versions[$appId]
                 $present = "$label is already installed$(if ($version) { " ($version)" }), skipped"
             }
@@ -236,6 +276,10 @@ $WorkerBody = {
                     $success = $true
                     $record.status = 'skipped'
                     $record.reason = 'unchanged'
+                } elseif ($pointMade -and $action.Kind -eq 'script' -and $action.Item.id -eq 'restore-point') {
+                    Write-Log "$label : already created" 'ok'
+                    $success = $true
+                    if ($record) { $record.status = 'ok' }
                 } elseif ($present) {
                     Write-Log $present 'ok'
                     $success = $true
@@ -341,14 +385,16 @@ $WorkerBody = {
 function Start-ToolboxPlan {
     <#  -Plan runs catalog actions. -Restore @{ Id; Apps } restores a recorded
         operation instead and -Retry @{ Id } repeats what failed in one; the
-        worker builds those plans itself. #>
-    param([object[]] $Plan, [string] $Title, [hashtable] $Restore, [hashtable] $Retry)
+        worker builds those plans itself. -RestorePoint creates one before a -Plan
+        changes anything. #>
+    param([object[]] $Plan, [string] $Title, [hashtable] $Restore, [hashtable] $Retry, [bool] $RestorePoint)
     if (-not $Restore -and -not $Retry -and (-not $Plan -or $Plan.Count -eq 0)) { Write-Log 'Nothing selected.' 'warn'; return $false }
     if ($Sync.Busy) { Write-Log 'Already running.' 'warn'; return $false }
 
     $Sync.Busy = $true; $Sync.Cancel = $false; $Sync.Progress = 0
     $Sync.Total = @($Plan).Count; $Sync.Done = 0; $Sync.Failed = 0; $Sync.Error = ''
     $Sync.Reboot = $false; $Sync.Restart = @()
+    $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''
 
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -360,6 +406,7 @@ function Start-ToolboxPlan {
     $rs.SessionStateProxy.SetVariable('PlanTitle', $Title)
     $rs.SessionStateProxy.SetVariable('RestoreRequest', $Restore)
     $rs.SessionStateProxy.SetVariable('RetryRequest', $Retry)
+    $rs.SessionStateProxy.SetVariable('RestorePoint', $RestorePoint)
     $rs.SessionStateProxy.SetVariable('WingetOk', $WingetOk)
 
     $ps = [powershell]::Create()
