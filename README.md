@@ -616,8 +616,9 @@ it only where nothing else works. The other three are free.
 
 **Install skips what detection finds**, so a `detect` rule that matches too much
 keeps an app from being installed. **Reinstall** (`TOOLBOX_REINSTALL='1'`) runs
-the installer regardless; what it then does is up to the package manager. When
-detection cannot tell, the app is installed.
+the installer regardless, with `--force` for winget and Chocolatey, which would
+otherwise only look for an upgrade. When detection cannot tell, the app is
+installed.
 
 ### Debloat entries
 
