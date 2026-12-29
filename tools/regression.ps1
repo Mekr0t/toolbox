@@ -63,6 +63,22 @@ Check 'missing WinGet and failed maintenance commands fail their scripts' {
     $true
 }
 
+Check 'the network reset survives the one value Windows protects, and nothing worse' {
+    $reply = @{ Code = 1; Output = ("Resetting , OK!`r`n" * 33) + "Resetting , failed.`r`nAccess is denied.`r`n" }
+    function Invoke-Cli {
+        param($FilePath, $Arguments, $SuccessCodes = @(0), [switch] $Quiet)
+        $code = if ($Arguments -eq 'int ip reset') { $reply.Code } else { 0 }
+        @{ Success = $SuccessCodes -contains $code; ExitCode = $code; Output = $reply.Output }
+    }
+    $script = @{ run = 'payloads/flush-network.ps1' }
+    if (-not (Invoke-CatalogScript $script)) { throw 'the usual case' }
+    $reply.Output = "The requested operation requires elevation.`r`n"
+    Assert-Fails { Invoke-CatalogScript $script } 'exit 1'
+    $reply.Code = 5
+    Assert-Fails { Invoke-CatalogScript $script } 'exit 5'
+    $true
+}
+
 Check 'worker counts a failed payload and continues' {
     $plan = @(
         @{ Kind='script'; Item=@{name='Missing';run='payloads/_absent.ps1'} }
