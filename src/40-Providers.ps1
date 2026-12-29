@@ -8,12 +8,13 @@
 # --- winget ------------------------------------------------------------------
 
 # winget returns HRESULT-style codes; these all mean "nothing to do, that's ok".
-$WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978335135)
+# -1978334967: restart to finish, -1978334965: the installer restarts the PC itself.
+$WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978334965, -1978335135)
 
 function Register-RestartCode {
     # "Restart to finish" exit codes of MSI (3010, 1641) and winget.
     param($Code)
-    if ($Code -notin 3010, 1641, -1978334967) { return }
+    if ($Code -notin 3010, 1641, -1978334967, -1978334965) { return }
     $Sync.Reboot = $true
     Write-Log '  restart required to finish' 'warn'
 }
@@ -106,7 +107,7 @@ function Update-ViaWinget {
     $argl = "upgrade --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"
     # not applicable, not newer, already installed: there is nothing to update
     $nothing = -1978335189, -1978335153, -1978335135
-    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes (@(0, -1978334967) + $nothing)
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes (@(0, -1978334967, -1978334965) + $nothing)
     Register-RestartCode $r.ExitCode
     if ($r.ExitCode -in $nothing) { Write-Log '  no applicable update' 'ok' }
     $r.Success
@@ -117,7 +118,7 @@ function Uninstall-ViaWinget {
     $winget = Get-WingetPath
     if (-not $winget) { Set-AttemptError 'winget is not available'; return $false }
     $argl = "uninstall --id $Id --exact --silent --accept-source-agreements --disable-interactivity $ExtraArgs"
-    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967)
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967, -1978334965)
     Register-RestartCode $r.ExitCode
     $r.Success
 }

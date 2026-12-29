@@ -206,7 +206,7 @@ Check 'apps: restart exit codes are collected and reported, nothing restarts' {
     function Restart-Computer { throw 'restarted' }
     $r = Invoke-Worker @((Step-Of 'install' $a), (Step-Of 'install' $b), (Step-Of 'install' $c))
     $op = Get-Newest
-    foreach ($code in 3010, 1641, -1978334967) {
+    foreach ($code in 3010, 1641, -1978334967, -1978334965) {
         $Sync = @{ Reboot = $false; LogFile = $null; LogQueue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]') }
         Register-RestartCode $code
         if (-not $Sync.Reboot) { throw "code $code" }
