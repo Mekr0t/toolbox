@@ -61,9 +61,7 @@ function Complete-FakeRun {
     $Sync.Started = $Started; $Sync.Status = $Status; $Sync.Busy = $false
     $Sync.RestorePoint = if ($PointError) { 'failed' } else { '' }
     $Sync.RestorePointError = $PointError
-    Set-Busy $false
-    Update-HistoryList
-    Complete-PlanRun
+    Complete-GuiRun
     $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''
 }
 
@@ -470,8 +468,9 @@ Check 'window-plan: a run gets the ordered plan, locks it, and empties it when i
 
     # Locked: nothing changes it, and the bar is the status of the run.
     $before = Get-GuiPlanText
+    Show-Page 'plan'
     $live = @(Get-RemoveButtons) + $Ui.BoxPoint + (Get-ListRow 'gamma').Act + (Get-ListRow 't1' 'tweaks').Act | Where-Object { $_.IsEnabled }
-    if ($live -or $Ui.StatusBox.Visibility -ne 'Visible' -or $Ui.PlanButtons.Visibility -ne 'Collapsed' -or -not $Ui.BtnCancel.IsEnabled) { throw 'not locked' }
+    if ($live -or $Ui.StatusBox.Visibility -ne 'Visible' -or $Ui.PlanButtons.Visibility -ne 'Collapsed' -or -not $Ui.BtnStop.IsEnabled) { throw 'not locked' }
     Invoke-Click (Get-RemoveButton 'scripts:s1')
     Invoke-Click $Ui.BtnPlanClear
     Invoke-Click $Ui.BtnPlanRun
@@ -481,11 +480,11 @@ Check 'window-plan: a run gets the ordered plan, locks it, and empties it when i
     Sync-GuiPlan
     if ((Get-GuiPlanText) -ne $before -or $mock.runs -ne 1) { throw "changed during the run: $(Get-GuiPlanText)" }
 
-    # Over: the plan is empty and History shows the new operation.
+    # Over: the plan is empty, History has the new operation and the page stays.
     $op = New-Operation -Kind 'run' -Title 'x' -Plan $mock.steps
     $op.status = 'done'; Save-Operation $op
     Complete-FakeRun $true
-    if ($Ui.Plan.Count -or $Ui.Page -ne 'history' -or $Ui.HistoryList.SelectedItem.Tag -ne $op.id -or $Ui.StatusBox.Visibility -ne 'Visible') { throw 'the end' }
+    if ($Ui.Plan.Count -or $Ui.Page -ne 'plan' -or $Ui.HistoryList.Items[0].Tag -ne $op.id -or $Ui.StatusBox.Visibility -ne 'Visible') { throw 'the end' }
     if ((Get-ListRow 'beta').Cb.Tag['update'] -or -not $Ui.QueryDue) { throw 'a stale update marker' }
     # On another page the user is left alone.
     Add-GuiSteps (New-ActionSteps 'script' (Get-ListRow 's1' 'scripts').Cb.Tag)
@@ -498,6 +497,7 @@ Check 'window-plan: a run gets the ordered plan, locks it, and empties it when i
     Add-GuiSteps (New-ActionSteps 'script' (Get-ListRow 's1' 'scripts').Cb.Tag)
     Start-GuiPlan -Parameters @{ Retry = @{ Id = $op.id } }
     Complete-FakeRun $true
+    Show-Page 'history'
     (Get-GuiPlanText) -eq 'script:s1' -and $Ui.PlanBox.Visibility -eq 'Visible'
 }
 

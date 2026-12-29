@@ -171,6 +171,7 @@ Check 'window: sk.json has exactly the keys that the window asks for' {
         foreach ($item in $Toolbox.Manifest[$kind]) { if ($item.category) { [void]$wanted.Add($item.category) } }
     }
     [void]$wanted.Add('Other')
+    foreach ($texts in $FailureTexts.Values) { foreach ($text in $texts) { [void]$wanted.Add($text) } }
 
     $path = Join-Path $root 'catalog\texts\sk.json'
     $bytes = [IO.File]::ReadAllBytes($path)
@@ -226,10 +227,11 @@ Check 'window: settings save and apply at once' {
     Invoke-Click $Ui.BtnDetails
     if ($Ui.LogPanel.Visibility -ne 'Visible') { throw 'the button does not open the log' }
     Invoke-Click $Ui.BtnDetails
+    # A run does not open it: the page of the run says what goes on.
     Set-Busy $true
-    $opened = $Ui.LogPanel.Visibility -eq 'Visible' -and $Ui.BtnCancel.IsEnabled
+    $opened = $Ui.LogPanel.Visibility -eq 'Visible'
     Set-Busy $false
-    $opened -and $Ui.LogPath.Text -eq $Toolbox.DataDir
+    -not $opened -and $Ui.LogPath.Text -eq $Toolbox.DataDir
 }
 
 Check 'window: search finds an entry by a Slovak word' {

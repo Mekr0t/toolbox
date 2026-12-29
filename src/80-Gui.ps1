@@ -13,7 +13,7 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'AppsAll', 'SortName', 'SortVersion', 'SortAvailable', 'SortState', 'AppsEmpty', 'DetailPane', 'DetailPanel', 'ChipTweakAll',
     'ChipTweakActive', 'ChipTweakLow', 'ChipTweakAdvanced', 'ChipTweakHigh', 'BtnTweakApply', 'BtnTweakUndo',
     'BtnTweaksNone', 'TweaksCount', 'TweaksEmpty', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'ScriptsEmpty', 'HistoryList',
-    'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnCancel', 'BtnDetails',
+    'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnDetails',
     'LogPanel', 'BtnRetry', 'RestartPending', 'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavUpdates',
     'NavTweaks', 'NavScripts', 'NavHistory', 'NavSettings', 'NavAppsText', 'NavUpdatesText', 'NavUpdatesBadge', 'NavTweaksText',
     'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog', 'FootCatalogIcon', 'FootCatalogText', 'FootAdmin',
@@ -23,7 +23,8 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'BtnPointRetry', 'BtnPointSkip', 'BtnPointCancel', 'PlanSide', 'PlanChecks', 'BoxPoint', 'BoxPointText', 'RiskArea',
     'BoxRisk', 'BoxRiskText', 'PlanGroups', 'PlanEmpty', 'BtnPlanPreset', 'BtnPlanApps', 'AskBox', 'PlanAskText', 'BtnAskKeep',
     'BtnAskDrop', 'BarBox', 'PlanButtons', 'BtnPlanClear', 'BtnPlanReview', 'BtnPlanRun', 'StatusBox', 'PlanBox', 'PlanBarTitle',
-    'PlanBarText'
+    'PlanBarText', 'BtnStop', 'BtnShowRun', 'RunBar', 'RunScroll', 'RunWait', 'RunCard', 'RunListBox', 'RunList', 'CloseBox',
+    'CloseText', 'BtnKeepRunning', 'BtnStopClose'
 
 $Ui   = @{}
 $Rows = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -107,7 +108,8 @@ function Stop-GuiQuery {
 
 function Register-QueryShutdown {
     param($Window)
-    $Window.Add_Closing({ Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.DetailId = $null })
+    # A close that waits for the end of a run stops nothing yet.
+    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.DetailId = $null })
 }
 
 function Start-GuiPlan {
@@ -118,6 +120,7 @@ function Start-GuiPlan {
     $Toolbox.Reinstall = $false   # a step says so itself
     if (-not (Start-ToolboxPlan @Parameters)) { return }
     Set-Busy $true
+    Open-RunPage $(if ($Parameters.ContainsKey('Retry')) { 'retry' } elseif ($Parameters.ContainsKey('Restore')) { 'restore' } else { 'plan' })
     # What the run changes is read again once it is over.
     $changed = @($Parameters.Plan | Where-Object { $_.Kind -in 'tweak', 'untweak' } | ForEach-Object { [string]$_.Item.id })
     $all = $Parameters.ContainsKey('Restore') -or $Parameters.ContainsKey('Retry')
@@ -429,16 +432,17 @@ function Set-Busy {
     }
     Update-PlanViews
     Update-RetryButton
-    $Ui.BtnCancel.IsEnabled = $Busy
-    if ($Busy) { Set-LogPanel $true }
-    else { Set-StatusBar '' }
+    if (-not $Busy) { Set-StatusBar '' }
 }
 
 function Set-StatusBar {
     # Keeps the English report, so that a change of language can show it again.
     param([string] $Status)
+    $new = $Status -cne $Ui.Status
     $Ui.Status = $Status
     $Ui.StatusText.Text = Convert-StatusText $Status
+    # The page of the run speaks for itself.
+    if ($new -and $Ui.Running -and $Ui.Page -ne 'run') { Send-LiveText $Ui.StatusText }
 }
 
 function New-ToolboxWindow {
@@ -483,6 +487,7 @@ function New-ToolboxWindow {
     Register-ListEvents
     Register-PlanEvents      # its Esc comes before that of the detail panel
     Register-DetailEvents
+    Register-RunEvents       # its question comes before the window saves its size and closes
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
@@ -503,7 +508,6 @@ function Clear-Log {
 }
 
 function Register-GuiEvents {
-    $Ui.BtnCancel.Add_Click({         Stop-ToolboxPlan })
     $Ui.BtnRestore.Add_Click({        Start-HistoryRestore })
     $Ui.BtnHistoryRefresh.Add_Click({ Update-HistoryList })
     $Ui.BtnRetry.Add_Click({          Start-HistoryRetry })
@@ -547,18 +551,7 @@ function Show-Toolbox {
         Step-LocalIcons
         Step-PlanCheck
 
-        if ($Ui.Running) {
-            $Ui.Bar.Value = $Sync.Progress
-            Set-StatusBar $Sync.Status
-            if (-not $Sync.Busy) {
-                Set-Busy $false
-                Set-StatusBar $Sync.Status
-                if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
-                $Ui.NeedsScan = $true      # installing is what makes markers stale
-                Update-HistoryList
-                Complete-PlanRun
-            }
-        }
+        if ($Ui.Running) { Step-Run }
     })
     $timer.Start()
 

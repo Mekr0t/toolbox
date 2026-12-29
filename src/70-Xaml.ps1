@@ -155,6 +155,8 @@ $XamlFrame = @'
               <TextBlock x:Name="SearchHint" Text="Search this list (Ctrl+F)" FontSize="13" Foreground="{DynamicResource Muted}"
                          Margin="34,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
+            <Button x:Name="BtnStop" x:Uid="fixed" DockPanel.Dock="Right" Style="{StaticResource Btn}" FontWeight="SemiBold"
+                    Margin="16,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
             <StackPanel>
               <TextBlock x:Name="PageTitle" FontSize="26" FontWeight="SemiBold"/>
               <TextBlock x:Name="PageSub" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
@@ -526,6 +528,23 @@ $XamlPages = @'
                 </Grid>
               </DockPanel>
             </TabItem>
+
+            <TabItem x:Uid="fixed" Header="run" Focusable="False" AutomationProperties.Name="Progress">
+              <DockPanel>
+                <ProgressBar x:Name="RunBar" DockPanel.Dock="Top" Height="6" Margin="28,0,28,16" Minimum="0" Maximum="100"
+                             AutomationProperties.Name="Progress"/>
+                <ScrollViewer x:Name="RunScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                              FocusVisualStyle="{x:Null}" AutomationProperties.Name="Progress">
+                  <StackPanel Margin="28,0,16,4">
+                    <TextBlock x:Name="RunWait" x:Uid="fixed" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                    <Border x:Name="RunCard" Style="{StaticResource CardBox}" Padding="24,20,24,16" Margin="0,0,0,16" Visibility="Collapsed"/>
+                    <Border x:Name="RunListBox" Style="{StaticResource CardBox}" Margin="0,0,0,16">
+                      <StackPanel x:Name="RunList"/>
+                    </Border>
+                  </StackPanel>
+                </ScrollViewer>
+              </DockPanel>
+            </TabItem>
           </TabControl>
 '@
 
@@ -569,6 +588,22 @@ $XamlFoot = @'
             </Grid>
           </Border>
 
+          <!-- ============ question before the window closes during a run ============ -->
+          <Border x:Name="CloseBox" Grid.Row="3" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
+                  BorderThickness="0,1,0,0" Padding="28,11,28,3" Visibility="Collapsed">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Viewbox Width="18" Height="18" Margin="0,0,10,8">
+                <Canvas Width="20" Height="20"><Path Data="@warning@" Fill="{DynamicResource Amber}"/></Canvas>
+              </Viewbox>
+              <TextBlock x:Name="CloseText" x:Uid="fixed" Grid.Column="1" Margin="0,0,16,8" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <WrapPanel Grid.Column="2" MaxWidth="520" VerticalAlignment="Center">
+                <Button x:Name="BtnKeepRunning" x:Uid="fixed" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0,0,8,8"/>
+                <Button x:Name="BtnStopClose" Content="Stop after this task and close" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+              </WrapPanel>
+            </Grid>
+          </Border>
+
           <!-- ============ bottom bar: the plan, or the status of a run ============ -->
           <Border x:Name="BarBox" Grid.Row="4" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
                   BorderThickness="0,1,0,0" Padding="28,7,12,7">
@@ -578,7 +613,7 @@ $XamlFoot = @'
                            Foreground="{DynamicResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"
                            Background="Transparent"
                            ToolTip="Windows is waiting for a restart to finish an installation or update."/>
-                <Button x:Name="BtnCancel" Content="Cancel" Style="{StaticResource Btn}" IsEnabled="False"/>
+                <Button x:Name="BtnShowRun" x:Uid="fixed" Style="{StaticResource Btn}" Visibility="Collapsed"/>
                 <Button x:Name="BtnDetails" Content="Detailed log" Style="{StaticResource Btn}" Margin="0"/>
                 <StackPanel x:Name="PlanButtons" Orientation="Horizontal" Margin="8,0,16,0" Visibility="Collapsed">
                   <Button x:Name="BtnPlanClear" Content="Clear plan" Style="{StaticResource Btn}"/>

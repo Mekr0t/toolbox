@@ -451,6 +451,7 @@ function Start-ToolboxPlan {
     $Sync.Reboot = $false; $Sync.Restart = @()
     $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''
     $Sync.Steps = @(); $Sync.OperationId = ''
+    $Sync.Status = 'Starting'   # not the end of the run before
 
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
