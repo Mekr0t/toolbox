@@ -786,6 +786,20 @@ one joins. The plan is locked while it runs, is emptied once its first step has
 begun, and stays when it never got that far. After a scan, what is already so
 leaves the plan.
 
+### The run
+
+Every run of the window opens a page with one row per step. **Stop after this task**
+lets the current step finish and leaves out the rest. Other pages stay usable, and
+**Show progress** in the bar leads back. Afterwards the page has the counts and,
+for each failed step, the cause, what to try and the exit code. From there you can
+retry what failed, undo the tweaks of the run, copy an error (without your account
+and PC name) and restart when something needs it. Toolbox never forces a restart:
+a program with unsaved work can hold it up. The result stays until **Close** or the
+next run. A run that did not begin keeps the plan and goes back to it.
+
+Closing the window during a run asks first: go on, or stop after the current step
+and close then. Signing out or shutting down Windows is not held up.
+
 ## The window
 
 The sidebar leads to Apps, System tweaks, Scripts, History and Settings; it
@@ -794,8 +808,7 @@ theme (dark, light or the Windows one), the language (English or Slovak, changed
 without a restart), the start screen, compact lists, whether a plan starts with a
 restore point and asks about a higher risk, a catalog connection check
 and the log folder. They are saved per Windows account in the data folder, as is
-the window size. The detailed log opens from the status bar, and by itself when
-a run starts.
+the window size. The detailed log opens from the status bar.
 
 A text of the window is written in English and that text is its key in
 `catalog/texts/sk.json`; the `window` test group fails on a missing or unused one.
@@ -837,6 +850,7 @@ the load order:
 | `82-LocalIcons.ps1` | icons of installed programs, for apps without a catalog icon |
 | `83-Detail.ps1` | the app detail panel and its background queries |
 | `84-Plan.ps1` | the plan page, the plan check, the bar and the start of a run |
+| `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -876,7 +890,7 @@ The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `backups`, `release`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
-`window-plan`)
+`window-plan`, `window-run`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for

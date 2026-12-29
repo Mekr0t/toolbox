@@ -2,9 +2,9 @@
 #  Toolbox :: window frame - title bar, sidebar, status bar and settings
 # =============================================================================
 
-# In the order of the tabs; the sidebar has its own, and none for the plan.
-$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan'
-$NavPages = @($PageNames -ne 'plan')
+# In the order of the tabs; the sidebar has its own, and none for the plan and its run.
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan', 'run'
+$NavPages = @($PageNames | Where-Object { $_ -notin 'plan', 'run' })
 
 # --- pages -------------------------------------------------------------------
 
@@ -35,6 +35,7 @@ function Set-PageContent {
     param([string] $Page)
     $Ui.Page = $Page
     if ($Page -eq 'plan') { [void](Update-PlanEnvironment); Update-PlanPage }
+    if ($Page -eq 'run') { Reset-RunView }
     Update-PlanBar
     if ($Page -notin 'apps', 'updates') { return }
     $target = if ($Page -eq 'apps') { $Ui.AppsTab } else { $Ui.UpdatesTab }
@@ -89,9 +90,16 @@ function Update-PageHeader {
                 $sub = Get-Text 'Nothing was changed yet'
             }
         }
+        'run' {
+            $title = Get-RunTitle
+            $sub = Get-RunProgressText
+        }
     }
     $Ui.PageTitle.Text = $title
     $Ui.PageSub.Text = $sub
+    # What Send-LiveText said there is over.
+    foreach ($name in 'PageTitle', 'PageSub') { $Ui[$name].ClearValue([Windows.Automation.AutomationProperties]::NameProperty) }
+    $Ui.BtnStop.Visibility = if ($page -eq 'run' -and $Ui.Running) { 'Visible' } else { 'Collapsed' }
     $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
     $Ui.SearchArea.Visibility = if ($page -in 'apps', 'updates', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
 }
@@ -381,7 +389,7 @@ function Register-FrameEvents {
     $window.Add_StateChanged({     Update-WindowState; Request-MaximizedInset })
     $window.Add_LocationChanged({  if ($Ui.Window.WindowState -eq 'Maximized') { Request-MaximizedInset } })
     $window.Add_ContentRendered({  Request-MaximizedInset })
-    $window.Add_Closing({          Save-WindowPlacement })
+    $window.Add_Closing({          param($control, $e) if (-not $e.Cancel) { Save-WindowPlacement } })
     $window.Add_PreviewKeyDown({
         param($control, $e)
         if ($e.Key -eq 'F' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control' -and $Ui.SearchArea.Visibility -eq 'Visible') {

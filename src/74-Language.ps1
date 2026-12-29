@@ -70,6 +70,8 @@ function Set-WindowLanguage {
     Update-WindowState
     Update-CatalogStatus
     Update-PlanViews
+    Update-RunPage
+    Update-CloseAsk
     if ($Ui.HistoryList.Items.Count) { Update-HistoryList }
     if ($Ui.StatusText) { $Ui.StatusText.Text = Convert-StatusText $Ui.Status }
 }
@@ -81,6 +83,7 @@ function Convert-StatusText {
     if (-not $Status) { return Get-Text 'Ready' }
     $text, $restart = $Status -split ' - restart needed: ', 2
     $text = switch -Regex ($text) {
+        '^Starting$'                               { Get-Text 'Starting' }
         '^Done$'                                   { Get-Text 'Done' }
         '^Done \((\d+) failed\)$'                  { Get-Text 'Done ({0} failed)' $Matches[1] }
         '^Cancelled$'                              { Get-Text 'Cancelled' }

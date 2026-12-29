@@ -287,6 +287,31 @@ function Step-PlanCheck {
     }
 }
 
+# --- buttons with an icon ----------------------------------------------------
+
+function Set-ButtonLabel {
+    # The name is for screen readers, when the text alone does not say enough.
+    param($Button, [string] $Text, [string] $Icon, [string] $Colour = 'Fg', [string] $Name = $Text)
+    $content = New-Object Windows.Controls.DockPanel
+    $glyph = New-Glyph $Icon $Colour 14
+    $glyph.Margin = '0,0,8,0'
+    [void]$content.Children.Add($glyph)
+    [void]$content.Children.Add((New-Text $Text 13 $Colour))
+    $Button.Content = $content
+    [Windows.Automation.AutomationProperties]::SetName($Button, $Name)
+}
+
+function New-LabelButton {
+    param([string] $Text, [string] $Icon, [string] $Tag, [bool] $Primary, [string] $Name = $Text)
+    $button = New-Object Windows.Controls.Button
+    $button.SetResourceReference([Windows.FrameworkElement]::StyleProperty, $(if ($Primary) { 'BtnPrimary' } else { 'Btn' }))
+    Set-ButtonLabel $button $Text $Icon $(if ($Primary) { 'OnBtn' } else { 'Fg' }) $Name
+    $button.FontWeight = 'SemiBold'
+    $button.Margin = '0,8,8,0'
+    $button.Tag = $Tag
+    $button
+}
+
 # --- plan check --------------------------------------------------------------
 
 function New-PlanCheck {
@@ -382,20 +407,8 @@ function Update-PlanCheck {
         if ($check.Buttons) {
             $wrap = New-Object Windows.Controls.WrapPanel
             foreach ($entry in $check.Buttons) {
-                $button = New-Object Windows.Controls.Button
-                $button.SetResourceReference([Windows.FrameworkElement]::StyleProperty, $(if ($entry[3]) { 'BtnPrimary' } else { 'Btn' }))
-                $colour = if ($entry[3]) { 'OnBtn' } else { 'Fg' }
-                $content = New-Object Windows.Controls.DockPanel
-                $glyph = New-Glyph $entry[1] $colour 14
-                $glyph.Margin = '0,0,8,0'
-                [void]$content.Children.Add($glyph)
-                [void]$content.Children.Add((New-Text $entry[0] 13 $colour))
-                $button.Content = $content
-                $button.FontWeight = 'SemiBold'
-                $button.Margin = '0,8,8,0'
-                $button.Tag = "$i|$($entry[2])"
+                $button = New-LabelButton $entry[0] $entry[1] "$i|$($entry[2])" ([bool]$entry[3])
                 $button.IsEnabled = -not $Ui.Running
-                [Windows.Automation.AutomationProperties]::SetName($button, $entry[0])
                 [void]$wrap.Children.Add($button)
             }
             [void]$stack.Children.Add($wrap)
@@ -574,12 +587,16 @@ function Update-PlanAsk {
 }
 
 function Update-PlanBar {
-    # Two modes: the plan, or the status of a run and of the window.
+    # Two modes: the plan, or the status of a run and of the window. The page of
+    # the run says all that itself; elsewhere a button leads back to it.
     if (-not $Ui.BarBox) { return }
     $n = $Ui.Plan.Count
-    $on = $n -and -not $Ui.Running
+    $away = $Ui.Page -ne 'run'
+    $on = $n -and -not $Ui.Running -and $away
     foreach ($name in 'PlanBox', 'PlanButtons') { $Ui[$name].Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
-    foreach ($name in 'StatusBox', 'BtnCancel') { $Ui[$name].Visibility = if ($on) { 'Collapsed' } else { 'Visible' } }
+    $Ui.StatusBox.Visibility = if ($on -or -not $away) { 'Collapsed' } else { 'Visible' }
+    $Ui.BtnShowRun.Visibility = if ($Ui.Run -and $away) { 'Visible' } else { 'Collapsed' }
+    $Ui.BtnShowRun.Content = if ($Ui.Running) { Get-Text 'Show progress' } else { Get-Text 'Show result' }
     $Ui.BarBox.SetResourceReference([Windows.Controls.Border]::BackgroundProperty, $(if ($on) { 'Sel' } else { 'Card' }))
     if (-not $on) { return }
     $page = $Ui.Page -eq 'plan'
@@ -616,34 +633,32 @@ function Start-PlanRun {
     if (-not $steps) { return }
     $Ui.PlanFail = $null
     $Ui.PlanNote = $null
-    $Ui.PlanRun = @{ Last = $(if ($Ui.HistoryList.Items.Count) { $Ui.HistoryList.Items[0].Tag }) }
+    $Ui.PlanRun = $true
     Start-GuiPlan -Parameters @{ Plan = $steps; RestorePoint = [bool](-not $NoPoint -and (Test-PlanPoint)) }
-    if (-not $Ui.Running) { $Ui.PlanRun = $null }
+    if (-not $Ui.Running) { $Ui.PlanRun = $false }
 }
 
 function Complete-PlanRun {
     # Called by the heartbeat after every run; restore and retry are not plans.
-    $run = $Ui.PlanRun
-    $Ui.PlanRun = $null
-    if (-not $run) { return }
+    if (-not $Ui.PlanRun) { return }
+    $Ui.PlanRun = $false
     $Ui.SourceResult = $null   # the run may have brought winget
-    $page = $Ui.Page -eq 'plan'
     if ($Sync.Started) {
         $apps = @($Ui.Plan | Where-Object { $_.Kind -in 'install', 'uninstall', 'update' } | ForEach-Object { $_.Item })
         Set-GuiPlan -Plan @()
         if ($apps) { Clear-UpdateMarkers $apps }
-        if (-not $page) { return }
-        Show-Page 'history'
-        if (-not $Ui.HistoryList.Items.Count) { return }
-        $newest = $Ui.HistoryList.Items[0]
-        if ($newest.Tag -ne $run.Last -and $newest.IsEnabled) { $newest.IsSelected = $true; $Ui.HistoryList.ScrollIntoView($newest) }
         return
     }
-    # Nothing was changed: the plan stays.
+    # Nothing was changed: the plan stays and its page says why. There is no
+    # result to show.
+    $led = $Ui.Page -eq 'run'
+    $Ui.Run = $null
+    if ($led) { Show-Page 'plan' }
     if ($Sync.RestorePoint -eq 'failed') { $Ui.PlanFail = if ($Sync.RestorePointError) { [string]$Sync.RestorePointError } else { '?' } }
     else { $Ui.PlanNote = @{ Kind = 'status'; Values = [string]$Sync.Status } }
     Update-PlanViews
-    if ($page -and $Ui.PlanFail) { $Ui.PlanScroll.ScrollToTop(); [void]$Ui.BtnPointRetry.Focus() }
+    if ($Ui.Page -ne 'plan') { return }
+    if ($Ui.PlanFail) { $Ui.PlanScroll.ScrollToTop(); $Ui.Tabs.UpdateLayout(); [void]$Ui.BtnPointRetry.Focus() } elseif ($led) { Set-PlanFocus }
 }
 
 # --- events ------------------------------------------------------------------

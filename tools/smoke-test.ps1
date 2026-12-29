@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'backups', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'backups', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'backups', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan') {
+        foreach ($name in 'history', 'history-front', 'backups', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -493,6 +493,8 @@ $CheckGroup = 'window-lists'
 . (Join-Path $PSScriptRoot 'window-list-tests.ps1')
 $CheckGroup = 'window-plan'
 . (Join-Path $PSScriptRoot 'window-plan-tests.ps1')
+$CheckGroup = 'window-run'
+. (Join-Path $PSScriptRoot 'window-run-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red
