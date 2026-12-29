@@ -19,7 +19,9 @@ set to now, its risk, whether it can be undone and whether a restart is needed;
 a row opens into its id and the exact registry values, services, tasks and
 scripts.
 **Scripts** has the same rows. Nothing is ticked when the window opens, and
-**Presets and lists** on the Apps page adds a preset or a saved list to the plan.
+**Presets and lists** on the Apps page opens the presets, imports a list or exports
+what is ticked. **Presets** shows ready-made sets with what of them is missing on this
+PC, and holds [your own](#your-own-presets).
 
 None of these buttons runs anything. They fill the **change plan**: the bar at the
 bottom counts it, **Review plan** opens it, and one button there runs it, apps
@@ -341,7 +343,7 @@ variables instead:
 
 | variable | effect |
 |---|---|
-| `TOOLBOX_PRESET` | run a preset by id or name, no GUI (`dev`, or `dev,gaming`) |
+| `TOOLBOX_PRESET` | run a preset by id or name, no GUI (`dev`, or `dev,gaming`); also one of your own |
 | `TOOLBOX_APPS` | comma-separated app ids, on top of any preset |
 | `TOOLBOX_TWEAKS` | comma-separated tweak ids |
 | `TOOLBOX_SCRIPTS` | comma-separated script ids |
@@ -539,12 +541,36 @@ When an installer says that a restart is needed to finish, the run ends by namin
 those apps. The window also shows **Restart pending** while Windows itself is
 waiting for one. Toolbox never restarts the computer.
 
+## Your own presets
+
+The **Presets** page has a card for every preset: **Add to plan** adds what is not in
+place yet, **Contents** lists everything with its state and lets you leave items out
+this time. A script is never counted as missing, because nothing tells whether it has
+run. **New**, **Create from this PC** (the installed catalog apps and the tweaks that are
+on), **Duplicate** and **Import** open the editor; nothing is saved before **Save
+preset**, and leaving with changes asks.
+
+Own presets are ids only and belong to the Windows account: they are in
+`presets-<SID>.json` in the data folder, which only administrators can change. At most
+100, with names of up to 60 characters. Two may share a name, for example after
+importing the same list again; the editor points it out, and the id tells them apart. A
+file that is damaged counts as none and is renamed to `*.damaged-*` at the next save.
+Ids the catalog no longer has stay in the preset, marked as not in this catalog.
+
+`TOOLBOX_LIST` shows your presets with their ids, and `TOOLBOX_PRESET` takes the id or
+the name. A preset of the catalog wins when both have the same name; a name with a comma
+needs the id.
+
+```powershell
+$env:TOOLBOX_PRESET='own.1a2b3c4d'; irm https://tools.you.dev | iex
+```
+
 ## Own lists
 
 **Export** (under **Presets and lists**) saves what is ticked on all pages, with
 nothing ticked the installs, tweaks and scripts of the plan, and with an empty
-plan it offers the installed catalog apps. **Import** adds the list to the plan
-and runs nothing.
+plan it offers the installed catalog apps. **Import** there adds the list to the plan;
+on the Presets page it becomes a preset of your own. Neither runs anything.
 
 ```json
 { "schema": 1, "name": "Kitchen PC", "apps": ["firefox", "7zip"], "tweaks": [], "scripts": [] }
@@ -781,9 +807,10 @@ is not an app id, a file that is not a PNG, and one over 24 KB.
 
 ### A preset
 
-`catalog/presets.json` maps a name to lists of ids. Picking one under **Presets and
-lists** adds what is not in place yet to the plan and opens it, so you can adjust
-it before anything runs.
+`catalog/presets.json` maps a name to lists of ids. Adding one on the **Presets** page
+puts what is not in place yet into the plan and opens it, so you can adjust it before
+anything runs. The optional `icon` is a name from `src/69-Icons.ps1`; the build refuses
+any other.
 
 ## The change plan
 
@@ -852,7 +879,7 @@ the load order:
 | `55-Tweaks.ps1` | registry, services, tasks, power state, apply and undo |
 | `52-Apps.ps1` | updates and requirements between apps |
 | `57-History.ps1` | operation journal, restore and retry |
-| `58-Lists.ps1` | import and export of own lists |
+| `58-Lists.ps1` | import and export of own lists, the file of own presets, status of a preset |
 | `59-Plan.ps1` | the change plan: steps, requirements, conflicts, presets |
 | `60-Worker.ps1` | the background runspace |
 | `61-Failures.ps1` | why a step failed, the live steps and the summary of a run |
@@ -872,6 +899,7 @@ the load order:
 | `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
 | `86-History.ps1` | the History page, and the records it shares with Backups |
 | `87-Backups.ps1` | the Backups page: lists, restore panel, deleting |
+| `88-Presets.ps1` | the Presets page: cards, contents panel, the editor of own presets |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -911,7 +939,7 @@ The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `backups`, `release`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
-`window-plan`, `window-run`, `window-history`)
+`window-plan`, `window-run`, `window-history`, `presets`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for

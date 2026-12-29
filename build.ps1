@@ -52,6 +52,7 @@ if ($OutDir) {
 . (Join-Path $root 'src\20-Util.ps1')            # Get-TextHash, as the client computes it
 . (Join-Path $root 'tools\release-lib.ps1')
 . (Join-Path $root 'src\52-Apps.ps1')            # Assert-Requirements
+. (Join-Path $root 'src\69-Icons.ps1')           # $IconData
 
 # Both end up between single quotes in the script, where PowerShell takes
 # U+2018 to U+201B for an apostrophe too.
@@ -180,6 +181,9 @@ foreach ($app in $apps) {
 # presets referencing entries that no longer exist are a warning, not an error
 $known = @{ apps = $apps.id; tweaks = $tweaks.id; scripts = $scripts.id }
 foreach ($preset in $presets) {
+    if ($preset.PSObject.Properties['icon'] -and ($preset.icon -isnot [string] -or $IconData.Keys -cnotcontains $preset.icon)) {
+        throw "preset '$($preset.id)' has an 'icon' that is not in src\69-Icons.ps1: '$($preset.icon)'"
+    }
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
         foreach ($id in @($preset.$kind)) {
             if ($id -and $known[$kind] -notcontains $id) {

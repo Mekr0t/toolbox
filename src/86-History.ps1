@@ -628,6 +628,5 @@ function Register-HistoryEvents {
             if ($Ui.Records[$id]) { Set-HistoryDetail $Ui.Records[$id] $open }
         })
     }
-    $Ui.BtnHistoryApps.Add_Click({  Show-Page 'apps' })
     $Ui.BtnHistoryOlder.Add_Click({ Show-OlderRecords })
 }

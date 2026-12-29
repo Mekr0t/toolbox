@@ -4,7 +4,7 @@
 # $Ui.Plan holds the steps (59-Plan.ps1) and $Ui.PlanSteps the same by key. Only
 # Set-GuiPlan changes them. $Ui.PlanPoint is the choice about the restore point
 # for this plan ($null: as in the settings), $Ui.PlanAgreed the accepted risk,
-# $Ui.PlanAsk an open question (also the one of the Backups page), $Ui.PlanFail why there is no restore point.
+# $Ui.PlanAsk an open question (also those of the Backups and Presets pages), $Ui.PlanFail why there is no restore point.
 
 $SourceUrl = 'https://cdn.winget.microsoft.com/cache/source.msix'
 $SourceMinutes = 5
@@ -74,6 +74,7 @@ function Close-PlanAsk {
     $ask = $Ui.PlanAsk
     if (-not $ask) { return }
     if ($Remove -and $ask.Kind -eq 'delete') { Remove-BackupEntry $ask; return }
+    if ($Remove -and $ask.Kind -like 'preset-*') { Complete-PresetAsk $ask; return }
     if ($Remove) { Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys (@($ask.Key) + @($ask.Users | ForEach-Object { Get-PlanKey $_ }))) }
     else { $Ui.PlanAsk = $null; Update-PlanAsk }
     # Back to where the question came from, if that is still there.
@@ -128,6 +129,7 @@ function Update-PlanViews {
     Update-PlanAsk
     Update-PlanBar
     Set-RecordLocks
+    Update-PresetPages
     if ($Ui.Page -eq 'plan') { Update-PlanPage; Update-PageHeader }
 }
 
@@ -591,6 +593,8 @@ function Update-PlanAsk {
     $ask = $Ui.PlanAsk
     $Ui.AskBox.Visibility = if ($ask) { 'Visible' } else { 'Collapsed' }
     if (-not $ask) { return }
+    $Ui.BtnAskKeep.Content = Get-Text 'Keep'
+    if ($ask.Kind -like 'preset-*') { Set-PresetAsk $ask; return }
     if ($ask.Kind -eq 'delete') {
         $Ui.PlanAskText.Text = Get-DeleteText $ask
         $Ui.BtnAskDrop.Content = Get-Text 'Delete'
@@ -607,6 +611,8 @@ function Update-PlanBar {
     if (-not $Ui.BarBox) { return }
     $n = $Ui.Plan.Count
     $away = $Ui.Page -ne 'run'
+    # The editor needs the room; the bar stays when it has something to say or to close.
+    $Ui.BarBox.Visibility = if ($Ui.Page -eq 'preset-edit' -and -not $Ui.Running -and $Ui.LogPanel.Visibility -ne 'Visible') { 'Collapsed' } else { 'Visible' }
     $on = $n -and -not $Ui.Running -and $away
     foreach ($name in 'PlanBox', 'PlanButtons') { $Ui[$name].Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
     $Ui.StatusBox.Visibility = if ($on -or -not $away) { 'Collapsed' } else { 'Visible' }
@@ -693,7 +699,6 @@ function Register-PlanEvents {
         $Ui[$name].Add_Checked($change)
         $Ui[$name].Add_Unchecked($change)
     }
-    $Ui.BtnPlanPreset.Add_Click({  Show-ListMenu $Ui.BtnPlanPreset })
     $Ui.BtnPlanApps.Add_Click({    Show-Page 'apps' })
     $Ui.BtnPlanClear.Add_Click({   Set-GuiPlan -Plan @() })
     $Ui.BtnPlanReview.Add_Click({  Show-Page 'plan'; Set-PlanFocus })

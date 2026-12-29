@@ -13,7 +13,7 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'AppsAll', 'SortName', 'SortVersion', 'SortAvailable', 'SortState', 'AppsEmpty', 'DetailPane', 'DetailPanel', 'ChipTweakAll',
     'ChipTweakActive', 'ChipTweakLow', 'ChipTweakAdvanced', 'ChipTweakHigh', 'BtnTweakApply', 'BtnTweakUndo',
     'BtnTweaksNone', 'TweaksCount', 'TweaksEmpty', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'ScriptsEmpty', 'HistoryList',
-    'HistoryEmpty', 'HistoryScroll', 'HistoryCard', 'HistoryNote', 'BtnHistoryOlder', 'BtnHistoryApps', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnDetails',
+    'HistoryEmpty', 'HistoryScroll', 'HistoryCard', 'HistoryNote', 'BtnHistoryOlder', 'BtnHistoryPresets', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnDetails',
     'LogPanel', 'RestartPending', 'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavUpdates',
     'NavTweaks', 'NavScripts', 'NavHistory', 'NavSettings', 'NavAppsText', 'NavUpdatesText', 'NavUpdatesBadge', 'NavTweaksText',
     'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog', 'FootCatalogIcon', 'FootCatalogText', 'FootAdmin',
@@ -28,6 +28,11 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'NavBackups', 'NavBackupsText', 'BackupHead', 'BtnAddPoint', 'BtnAddDrivers', 'BtnAddList', 'BackupScroll',
     'BackupErrorBox', 'BackupErrorText', 'BackupTweaks', 'BtnBackupOlder', 'BtnSystemRestore', 'BackupPoints', 'BackupFiles',
     'BackupPane', 'BackupPanel', 'BtnBackupRestore'
+
+$GuiElements += 'NavPresets', 'NavPresetsText', 'PresetHead', 'BtnPresetImport', 'BtnPresetPc', 'BtnPresetNew', 'PresetScroll', 'PresetGrid',
+    'PresetErrorBox', 'PresetErrorText', 'PresetEmpty', 'PresetPane', 'PresetPanel', 'PresetAddNote', 'BtnPresetAdd', 'PresetMore',
+    'EditName', 'EditNameHint', 'EditNameNote', 'EditTabApps', 'EditTabTweaks', 'EditTabScripts', 'EditFilter', 'EditFilterHint',
+    'EditScroll', 'EditRows', 'EditNone', 'EditSum', 'EditReason', 'BtnEditSave', 'BtnEditCancel', 'EditChosen'
 
 $Ui   = @{}
 $Rows = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -245,7 +250,7 @@ function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
     foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnUpdate', 'BtnUpdateAll', 'BtnTweakApply', 'BtnTweakUndo',
-                      'BtnRunScripts', 'BtnLists', 'BtnPlanPreset') {
+                      'BtnRunScripts', 'BtnLists') {
         $Ui[$name].IsEnabled = -not $Busy
     }
     Update-PlanViews
@@ -308,6 +313,7 @@ function New-ToolboxWindow {
     Register-RunEvents       # its question comes before the window saves its size and closes
     Register-HistoryEvents
     Register-BackupEvents
+    Register-PresetEvents
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents

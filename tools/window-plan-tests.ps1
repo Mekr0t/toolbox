@@ -156,7 +156,7 @@ Check 'window-plan: presets and imported lists join the plan, export writes it' 
     $Toolbox.Manifest.presets[0].apps = @('alpha', 'gamma')
     $Ui.TweakStates = @{ t2 = 'off' }
     Add-GuiSteps (New-ActionSteps 'script' (Get-ListRow 's2' 'scripts').Cb.Tag)
-    Select-Preset 0
+    Add-PresetToPlan 'p'
     if ((Get-GuiPlanText) -ne 'script:s2 install:gamma tweak:t2 script:s1' -or $Ui.Page -ne 'plan') { throw "preset: $(Get-GuiPlanText)" }
     if ($Ui.PlanNoteText.Text -ne 'My preset: added 3, already in place 1.' -or
         (Get-LogText) -notmatch "'My preset': 3 added to the plan, 1 already in place") { throw $Ui.PlanNoteText.Text }
@@ -178,7 +178,8 @@ Check 'window-plan: presets and imported lists join the plan, export writes it' 
     $Ui.TweakStates = $null
     Set-GuiPlan
     $Toolbox.Manifest.presets[0] = @{ id = 'q'; name = 'Q'; apps = @('alpha'); tweaks = @(); scripts = @() }
-    Select-Preset 0
+    $Ui.Presets = $null
+    Add-PresetToPlan 'q'
     -not $Ui.Plan.Count -and $Ui.PlanEmpty.Visibility -eq 'Visible' -and $Ui.PlanScroll.Visibility -eq 'Collapsed' -and
         $Ui.PlanNoteText.Text -eq 'Q: added 0, already in place 1.' -and -not $mock.runs
 }
@@ -476,7 +477,7 @@ Check 'window-plan: a run gets the ordered plan, locks it, and empties it when i
     Invoke-Click $Ui.BtnPlanClear
     Invoke-Click $Ui.BtnPlanRun
     Invoke-Click (Get-ListRow 'gamma').Act
-    Select-Preset 0
+    Add-PresetToPlan 'p'
     (Get-ListRow 'foxtrot').Cb.Tag.installed = $true
     Sync-GuiPlan
     if ((Get-GuiPlanText) -ne $before -or $mock.runs -ne 1) { throw "changed during the run: $(Get-GuiPlanText)" }
