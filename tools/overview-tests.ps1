@@ -162,7 +162,7 @@ Check 'overview: what could not be read is said in words and is no zero' {
     $window = New-OverviewWindow
     Set-Known @{ TweakStates = @{ t1 = $null; t2 = $null; t3 = $null; t4 = $null }; UpdateFailed = $true; Points = @{ Items = @(); Error = 'denied' }
                  Pc = @{ Drives = $null; Processor = ''; Graphics = $null; Memory = $null } }
-    Assert-Same (Get-HomeTexts 'HomeLoads') 'Catalog; 2 installed apps; The state of tweaks could not be read; Updates could not be checked'
+    Assert-Same (Get-HomeTexts 'HomeLoads') 'Catalog; 2 installed apps; The state of tweaks could not be read; Updates could not be checked; Restore points could not be read'
     Assert-Same (Get-HomeTexts 'HomeNumbers') "[2|Installed]; [$Dash|Updates]; [$Dash|Active tweaks]; [$Dash|Backups]"
     Assert-Same (Get-HomeTexts 'HomePc') 'Processor|Unknown; Graphics|Unknown; Memory|Unknown; Drives|Unknown'
     if ((Get-HomeTexts 'HomeAttention') -ne 'Nothing else to report') { throw (Get-HomeTexts 'HomeAttention') }
@@ -224,6 +224,20 @@ Check 'overview: attention lists what is true, in its order, and only that' {
         $got = Get-HomeTexts 'HomeAttention'
         if ($got.Replace('[', '(') -notlike $case[1].Replace('[', '(')) { throw "got $got, wanted $($case[1])" }
     }
+    # All is well only where everything could be looked at.
+    $other = 'Nothing else to report'
+    foreach ($case in @(@{ Pc = @{ Drives = $null; Processor = ''; Graphics = $null; Memory = $null } }, $other),
+                      @(@{ TweakStates = @{ t1 = $null; t2 = $null; t3 = $null; t4 = $null } }, $other), @(@{ TweakStates = @{} }, 'Checking')) {
+        Set-Known $case[0]
+        if ((Get-HomeTexts 'HomeAttention') -ne $case[1]) { throw "unknown parts: $(Get-HomeTexts 'HomeAttention'), wanted $($case[1])" }
+    }
+    # A list that is not whole is no number, and the page says so.
+    foreach ($case in @(@{ Points = @{ Items = @(); Error = 'RPC failed' }; Files = @(@{ Path = 'x' }) }), @(@{ Files = @(); FilesError = 'denied' })) {
+        Set-Known $case[0]
+        if ((Get-HomeTexts 'HomeNumbers') -notlike "*$Dash|Backups*") { throw "a part of the backups: $(Get-HomeTexts 'HomeNumbers')" }
+        if ($case[0].Points -and (Get-HomeTexts 'HomeLoads') -notlike '*Restore points could not be read') { throw (Get-HomeTexts 'HomeLoads') }
+    }
+    $Ui.FilesError = ''
     # How the last run ended.
     foreach ($case in @(@('failed'), 'failed', 'The last run failed'), @(@('running', 'pending'), 'interrupted', 'The last run was interrupted'), @(@('skipped'), 'cancelled', $calm)) {
         Get-ChildItem $Toolbox.HistoryDir | Remove-Item

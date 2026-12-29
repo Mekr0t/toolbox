@@ -133,8 +133,9 @@ function Get-OverviewFacts {
     if ($state.records -eq 'done' -and $Ui.Points -and $null -ne $Ui.Files) {
         # What the Backups page lists. Nothing listed because Windows refused is not zero.
         $count = @($facts.Records | Where-Object { $_.Backup }).Count + @($Ui.Points.Items).Count + @($Ui.Files).Count
-        if ($count -or $Ui.Points.Error -in '', 'off') { $facts.Backups = $count }
+        if ($Ui.Points.Error -in '', 'off' -and -not $Ui.FilesError) { $facts.Backups = $count }
     }
+    $facts.PointsFailed = [bool]($Ui.Points -and $Ui.Points.Error -notin '', 'off')
     $facts.Fresh = $state.records -eq 'done' -and -not $Ui.RecordTotal -and $state.apps -eq 'done' -and $facts.Installed -lt $FreshApps -and
         @($Toolbox.Manifest.presets | Where-Object { $_ }).Count -gt 0
     $facts
@@ -260,13 +261,14 @@ function Update-OverviewLoads {
     $rows = @(
         if ($Ui.Running) {
             @{ Icon = 'play'; Colour = 'Acc'; Text = Get-Text 'A run is in progress.'; Fg = 'Fg'; Tag = 'page|run'; Link = Get-Text 'Show progress' }
-        } elseif ($waits -contains 'failed' -or $state.apps -eq 'wait' -or $state.tweaks -eq 'wait' -or ($state.updates -eq 'wait' -and -not $offline)) {
+        } elseif ($waits -contains 'failed' -or $Facts.PointsFailed -or $state.apps -eq 'wait' -or $state.tweaks -eq 'wait' -or ($state.updates -eq 'wait' -and -not $offline)) {
             @{ Icon = 'checkmark-circle'; Colour = 'Ok'; Text = Get-Text 'Catalog'; Fg = 'Muted' }
             foreach ($part in 'apps', 'tweaks', 'updates') {
                 if ($part -eq 'updates' -and $offline) { continue }
                 $look = switch ($state[$part]) { 'done' { 'checkmark-circle', 'Ok', 'Muted' } 'failed' { 'warning', 'Amber', 'Fg' } default { 'spinner', 'Acc', 'Fg' } }
                 @{ Icon = $look[0]; Colour = $look[1]; Text = $texts[$part]; Fg = $look[2] }
             }
+            if ($Facts.PointsFailed) { @{ Icon = 'warning'; Colour = 'Amber'; Text = Get-Text 'Restore points could not be read'; Fg = 'Fg' } }
         })
     $Ui.HomeLoadBox.Visibility = if ($rows) { 'Visible' } else { 'Collapsed' }
     Set-HomePart 'HomeLoads' $rows {
@@ -355,11 +357,12 @@ function Update-OverviewAttention {
     $rows = @(Get-OverviewAttention $Facts)
     if (-not $rows) {
         $state = $Facts.State
-        $waits = $state.apps -eq 'wait' -or $state.records -eq 'wait' -or -not $Ui.Points -or -not $Ui.Pc.ContainsKey('Drives') -or
+        $waits = $state.apps -eq 'wait' -or $state.tweaks -eq 'wait' -or $state.records -eq 'wait' -or -not $Ui.Points -or -not $Ui.Pc.ContainsKey('Drives') -or
             ($state.updates -eq 'wait' -and (Test-Online))
         $rows = @(if ($waits -and -not $Ui.Running) { @{ Icon = 'spinner'; Colour = 'Acc'; Title = Get-Text 'Checking' } }
                   # Not everything could be looked at.
-                  elseif ($waits -or $state.updates -ne 'done' -or $Ui.Points.Error) { @{ Icon = 'info'; Colour = 'Muted'; Title = Get-Text 'Nothing else to report' } }
+                  elseif ($waits -or $state.updates -ne 'done' -or $state.tweaks -ne 'done' -or $Ui.Points.Error -or
+                          -not @($Ui.Pc.Drives | Where-Object { $_ -and $_.Name -eq $env:SystemDrive }) -or $Facts.Records[0].Op.unreadable) { @{ Icon = 'info'; Colour = 'Muted'; Title = Get-Text 'Nothing else to report' } }
                   else { @{ Icon = 'checkmark-circle'; Colour = 'Ok'; Title = Get-Text 'Everything is fine' } })
     }
     Set-HomePart 'HomeAttention' $rows {

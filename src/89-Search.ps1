@@ -38,10 +38,10 @@ $SearchRowXaml = @'
 
 function ConvertTo-SearchText {
     # Lower case, no accents, words apart by one blank and one blank in front:
-    # a word that starts with "git" is then found as " git".
+    # a word that starts with "git" is then found as " git". C++ and C# stay.
     param([string] $Text)
     $plain = $Text.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}'
-    ' ' + ($plain.ToLowerInvariant() -replace '[^\p{L}\p{Nd}]+', ' ').Trim()
+    ' ' + ($plain.ToLowerInvariant() -replace '[^\p{L}\p{Nd}+#]+', ' ').Trim()
 }
 
 function New-SearchEntry {
@@ -459,12 +459,13 @@ function Invoke-SearchLine {
         }
         'add'     {
             Add-SearchAction $Line.Value.Action $Line.Value.Item
-            if ($Ui.Page -ne 'plan' -and $from -is [Windows.UIElement] -and $from.IsVisible) { [void]$from.Focus() }
+            if ($Ui.Page -ne 'plan' -and -not $Ui.PlanAsk -and $from -is [Windows.UIElement] -and $from.IsVisible) { [void]$from.Focus() }
         }
         'point'      { Add-GuiSteps (New-ActionSteps 'script' (Get-CatalogEntry 'scripts' 'restore-point')); Show-Page 'plan'; Set-PlanFocus }
         'update-all' { Add-GuiSteps (New-ActionSteps 'update' @(Get-UnplannedUpdates)); Show-Page 'plan'; Set-PlanFocus }
         'plan'       { Show-Page 'plan'; Set-PlanFocus }
-        'new-preset' { Open-PresetEditor }
+        # From an editor with changes the way leads over its question.
+        'new-preset' { if ($Ui.Page -eq 'preset-edit') { Show-Page 'presets' }; if ($Ui.Page -ne 'preset-edit') { Open-PresetEditor } }
         default      { Open-SearchEntry $Line.Command $Line.Value }
     }
 }

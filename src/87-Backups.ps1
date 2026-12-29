@@ -61,6 +61,7 @@ function Step-FileQuery {
         $query.Shell.Dispose()
         $Ui.FileQuery = $null
         Update-BackupFiles
+        $Ui.FilesError = $problem
         if ($problem) { Set-BackupError (Get-Text 'Saved files') $problem }
     } elseif ($Ui.FilesDue -and ($Ui.Page -eq 'backups' -or (Test-OverviewOpen)) -and -not $Ui.Running -and -not $Ui.FileJobs.Count) { Start-FileQuery }
 }

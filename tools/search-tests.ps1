@@ -52,12 +52,20 @@ Check 'search: what a text finds, and in which order' {
     # Case, accents, id, a page by its name, a verb, only the content.
     foreach ($case in @(@('GIT', '\*Git\|'), @('vscode', '\*Visual Studio Code\|'), @('settings', '^\[Go to\]; \*Settings'), @('file ext', 'Show file extensions\|.+\[Actions\]; Undo Show file extensions'),
                         @('uninstall git', '^\[Actions\]; \*Uninstall Git\|adds to the plan'), @('unins 7zip', '\*Uninstall 7-Zip'), @('reinstall git', '\*Reinstall Git'),
-                        @('restore p', 'Create a restore point'), @('update all', 'Update all apps\|1'), @('moja', '\[Presets\]; \*Moja zostava\|1 app'))) {
+                        @('restore p', 'Create a restore point'), @('update all', 'Update all apps\|1'), @('moja', '\[Presets\]; \*Moja zostava\|1 app'), @('c++', '^\[Apps\]; \*Visual C\+\+[^;]*(; [^;]*\+\+[^;]*)*(; \[|$)'))) {
         $found = Search-For $case[0]
         if ($found -notmatch $case[1]) { throw "$($case[0]): $found" }
     }
     if ((Search-For 'uninstall git') -match 'Uninstall GitHub') { throw 'uninstalls what is not there' }
-    foreach ($none in 'zzzz', '+-*') { if (Search-For $none) { throw $none }; if ($Ui.FindNone.Visibility -ne 'Visible') { throw 'no word about it' } }
+    foreach ($none in 'zzzz', '-*/') { if (Search-For $none) { throw $none }; if ($Ui.FindNone.Visibility -ne 'Visible') { throw 'no word about it' } }
+
+    # A state that is read while the layer is open changes its line at once.
+    if ((Search-For 'show file ext') -notmatch 'Undo Show file') { throw 'before' }
+    $Ui.TweakStates['show-file-extensions'] = 'off'
+    Update-TweakList
+    if ((Get-FoundText) -notmatch 'Apply Show file extensions' -or (Get-FoundText) -match 'Undo') { throw "stale: $(Get-FoundText)" }
+    $Ui.TweakStates['show-file-extensions'] = 'on'
+    Update-TweakList
 
     # Slovak words with and without accents, English names and ids.
     Set-WindowLanguage 'sk'
@@ -172,6 +180,21 @@ Check 'search: a result opens where it lives, whatever the filters hide' {
         Select-Found 'preset' 'Set up from a preset'
         $Ui.Page -eq 'presets' -and -not $mock.runs
     } finally { $hidden.Source.Dispose() }
+}
+
+Check 'search: an editor with changes asks before a result leads away' {
+    $Toolbox = New-ShownWindow
+    . $PlanMocks
+    $window = New-SearchWindow
+    Open-PresetEditor
+    $Ui.EditName.Text = 'Not saved'
+    Open-Search
+    Select-Found 'new preset' 'New preset'
+    if ($Ui.Page -ne 'preset-edit' -or $Ui.PlanAsk.Kind -ne 'preset-leave' -or $Ui.EditName.Text -ne 'Not saved') { throw 'no question' }
+    $Ui.PlanAsk = $null; Update-PlanAsk
+    Open-Search
+    Select-Found 'install vlc' 'Install VLC'
+    $Ui.EditName.Text -eq 'Not saved' -and (Get-GuiPlanText) -eq 'install:vlc'
 }
 
 Check 'search: a run locks actions, a missing catalog leaves the pages' {

@@ -129,7 +129,10 @@ function Remove-OldHistory {
         try { $old = Test-RecordOld (Read-Operation $id) $limit } catch { continue }
         if (-not $old) { continue }
         $done = Remove-HistoryEntry $id -OlderThan $limit
-        if ($done.Ok) { $result.Removed++ } elseif ($done.Error) { $result.Error = $done.Error; break }
+        if ($done.Ok) { $result.Removed++ } elseif ($done.Error) {
+            $result.Error = $done.Error
+            if ($done.Error -eq 'Another Toolbox operation is running') { break }   # the rest next time
+        }
     }
     $result
 }
