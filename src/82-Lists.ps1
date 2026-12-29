@@ -764,7 +764,8 @@ function Update-EmptyTexts {
         if (-not $empty) { continue }
         $text = if (-not @($Rows[$kind] | Where-Object { $_.Root.Visibility -eq 'Visible' }).Count) { $none } else { '' }
         if ($kind -eq 'apps' -and $Ui.Page -eq 'updates' -and -not (Get-UpdatableApps)) {
-            $text = if ($Ui.Query -or $Ui.QueryDue) { Get-Text 'Looking for updates' }
+            $text = if (-not (Test-Online)) { Get-Text 'Updates are checked once you are online' }
+                    elseif ($Ui.Query -or $Ui.QueryDue) { Get-Text 'Looking for updates' }
                     elseif ($Ui.UpdateFailed) { Get-Text 'Updates could not be checked' }
                     else { Get-Text 'Everything is up to date' }
         }

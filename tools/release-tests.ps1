@@ -2,8 +2,6 @@
 # localhost. Nothing is elevated, installed or sent anywhere.
 
 $CheckGroup = 'release'
-if ($CheckGroup -notin $Group) { return }
-
 . (Join-Path $PSScriptRoot 'release-lib.ps1')
 
 function Start-TestSite {
@@ -106,6 +104,8 @@ function Edit-File {
     param([string] $Path)
     [IO.File]::AppendAllText($Path, "`n# tampered`n")
 }
+
+if ($CheckGroup -notin $Group) { return }   # the helpers above serve offline-tests.ps1 too
 
 $script:work = Join-Path $testDir 'release'
 $script:web = Join-Path $work 'web'

@@ -22,7 +22,8 @@ function Resolve-Language {
 
 function Set-TextLanguage {
     param([string] $Setting)
-    $language = Resolve-Language $Setting
+    # Without a catalog there are no translations, and dates follow the texts.
+    $language = if ($Toolbox.NoCatalog) { 'en' } else { Resolve-Language $Setting }
     $texts = if ($Toolbox.Manifest) { Get-ItemProp $Toolbox.Manifest 'texts' $null }
     $table = if ($texts -is [hashtable]) { $texts[$language] }
     $TextState.Language = $language

@@ -40,6 +40,7 @@ function Invoke-Payload {
     param([Parameter(Mandatory)][string] $Path)
     Write-Log "  running payload $Path" 'dim'
     $code = Get-RemoteText $Path
+    if ($Toolbox.Offline) { Write-Log '  the server does not answer, using the saved copy' 'dim' }
     $sb   = [scriptblock]::Create($code)
     $ErrorActionPreference = 'Stop'
     & $sb | Out-Null

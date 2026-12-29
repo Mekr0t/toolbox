@@ -56,8 +56,12 @@ function Get-RemoteText {
         off disk, so the catalog can be served from a folder -- dist\ during
         development, or a folder mapped into a VM -- with no web server.
         In a built script every relative path must match the hash recorded at
-        build time. Modules loaded from src\ have no table and no check. #>
-    param([Parameter(Mandatory)][string] $Path)
+        build time. Modules loaded from src\ have no table and no check.
+        When the server gives no answer, or an error instead of the file, the
+        saved copy (32-Offline) stands in. An answer with the wrong content never
+        falls back: it may be an attack, and somebody should see it. -WebOnly
+        asks the server whatever is saved. #>
+    param([Parameter(Mandatory)][string] $Path, [switch] $WebOnly)
 
     $absolute = $Path -match '^https?://'
     $base = if ($Toolbox.ContentBase) { $Toolbox.ContentBase } else { $Toolbox.BaseUrl }
@@ -72,12 +76,29 @@ function Get-RemoteText {
     } else {
         $url = if ($absolute) { $Path } else { '{0}/{1}' -f $base, $Path.TrimStart('/') }
         $url = '{0}{1}cb={2}' -f $url, $(if ($url.Contains('?')) { '&' } else { '?' }), [DateTime]::UtcNow.Ticks
-        $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 60
+        $saved = if ($checked -and -not $WebOnly) { Get-OfflineText $Path }
+        # A server that was just silent is not waited for again; only a check asks it.
+        if ($saved -and $Toolbox.WebError) { $Toolbox.Offline = @{ Date = Get-OfflineDate }; return $saved }
+        try {
+            # Until the answer begins, not for the whole file.
+            $seconds = if (-not $checked) { 60 } elseif ($saved -or $WebOnly -or $Toolbox.WebError) { 10 } else { 20 }
+            $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec $seconds
+        } catch {
+            if (-not $checked -or $WebOnly) { throw }
+            $Toolbox.WebError = [string]$_.Exception.GetBaseException().Message
+            if (-not $saved) { throw }
+            $Toolbox.Offline = @{ Date = Get-OfflineDate }
+            return $saved
+        }
         # Checked files are always UTF-8, whatever charset the server claims.
         $text = if ($checked) { Remove-Bom ([Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())) }
                 else { Remove-Bom $response.Content }
     }
-    if ($checked) { Assert-ContentHash -Path $Path -Text ([string]$text) }
+    if ($checked) {
+        Assert-ContentHash -Path $Path -Text ([string]$text)
+        $Toolbox.WebError = ''
+        $Toolbox.Offline = $null
+    }
     $text
 }
 

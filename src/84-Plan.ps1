@@ -230,6 +230,7 @@ function Update-PlanEnvironment {
     if (-not $Force -and $old -and ([DateTime]::UtcNow - $old.At).TotalSeconds -lt $Seconds) { return }
     $Ui.PlanEnv = Get-PlanEnvironment -NoWinget
     $Ui.PlanEnv.At = [DateTime]::UtcNow
+    Set-NetworkState $Ui.PlanEnv.Online   # the banner says the same
     if ($old -and $old.Online -eq $Ui.PlanEnv.Online) { return }
     $Ui.SourceResult = $null   # it was about another connection
     $true

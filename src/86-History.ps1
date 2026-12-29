@@ -468,7 +468,8 @@ function Set-HistoryRow {
         if ($sum.RemoveApps.Count) { , @('uninstall', 'delete', (Get-PluralText $sum.RemoveApps.Count 'Uninstall {0} app' 'Uninstall {0} apps')) }
         if ($sum.ReinstallApps.Count) { , @('install', 'add', (Get-PluralText $sum.ReinstallApps.Count 'Install {0} app again' 'Install {0} apps again')) }
         # After a cancel also what was never reached.
-        if ($sum.Retry -and $sum.Retry -eq $sum.Failed) { , @('retry', 'arrow-clockwise', (Get-PluralText $sum.Retry 'Retry {0} failed' 'Retry {0} failed')) }
+        if ($Toolbox.NoCatalog) { }   # a retry needs it
+        elseif ($sum.Retry -and $sum.Retry -eq $sum.Failed) { , @('retry', 'arrow-clockwise', (Get-PluralText $sum.Retry 'Retry {0} failed' 'Retry {0} failed')) }
         elseif ($sum.Retry) { , @('retry', 'arrow-clockwise', (Get-PluralText $sum.Retry 'Retry {0} unfinished' 'Retry {0} unfinished')) }
     )
     $focused = if ($row.Actions.IsKeyboardFocusWithin) { [Windows.Input.Keyboard]::FocusedElement.Tag }

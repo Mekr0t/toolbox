@@ -143,7 +143,25 @@ $XamlFrame = @'
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <DockPanel Grid.Row="0" Margin="28,22,28,16">
+          <!-- ============ connection banner, 89-Offline.ps1 ============ -->
+          <StackPanel Grid.Row="0">
+          <Border x:Name="OfflineBox" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
+                  CornerRadius="7,0,0,0" Padding="28,10" Visibility="Collapsed">
+            <DockPanel>
+              <Button x:Name="BtnOfflineRetry" DockPanel.Dock="Right" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="16,0,0,0"
+                      VerticalAlignment="Center" AutomationProperties.Name="Try again">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@arrow-clockwise@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                  <TextBlock Text="Try again" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Viewbox DockPanel.Dock="Left" Width="18" Height="18" Margin="0,0,12,0">
+                <Canvas Width="20" Height="20"><Path x:Name="OfflineIcon" Fill="{DynamicResource Amber}"/></Canvas>
+              </Viewbox>
+              <TextBlock x:Name="OfflineText" x:Uid="fixed" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <DockPanel x:Name="PageHead" Margin="28,22,28,16">
             <Grid x:Name="SearchArea" DockPanel.Dock="Right" Width="250" VerticalAlignment="Bottom" Margin="16,0,0,0">
               <TextBox x:Name="SearchBox" Padding="32,0,8,0" AutomationProperties.Name="Search this list (Ctrl+F)">
                 <TextBox.ContextMenu>
@@ -173,6 +191,7 @@ $XamlFrame = @'
               <TextBlock x:Name="PageSub" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             </StackPanel>
           </DockPanel>
+          </StackPanel>
 '@
 
 $XamlPages = @'
@@ -626,6 +645,31 @@ $XamlPages = @'
 '@
 
 $XamlFoot = @'
+          <!-- ============ no catalog: instead of the pages that need one ============ -->
+          <Border x:Name="NoCatalogBox" Grid.Row="1" Background="{DynamicResource Bg}" CornerRadius="7,0,0,0" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="28,0">
+              <Viewbox Width="44" Height="44"><Canvas Width="20" Height="20"><Path Data="@cloud-off@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+              <TextBlock Text="The catalog could not be loaded" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+                         HorizontalAlignment="Center" Margin="0,16,0,6"/>
+              <TextBlock x:Name="NoCatalogText" x:Uid="fixed" MaxWidth="460" TextWrapping="Wrap" TextAlignment="Center"
+                         Foreground="{DynamicResource Muted}"/>
+              <WrapPanel HorizontalAlignment="Center" Margin="0,20,0,0">
+                <Button x:Name="BtnCatalogRetry" Style="{StaticResource BtnPrimary}" Margin="0,0,8,8" AutomationProperties.Name="Try again">
+                  <StackPanel Orientation="Horizontal">
+                    <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@arrow-clockwise@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
+                    <TextBlock Text="Try again" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="BtnCatalogLog" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0,0,0,8" AutomationProperties.Name="Open the log">
+                  <StackPanel Orientation="Horizontal">
+                    <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@document-text@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                    <TextBlock Text="Open the log" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <Border x:Name="LogPanel" Grid.Row="2" Height="200" Visibility="Collapsed"
                   BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
             <DockPanel>

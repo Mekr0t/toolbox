@@ -29,7 +29,8 @@ $WorkerFunctions = @(
     'Invoke-RevertAction', 'Set-RestoredFlags', 'Test-QueryGone', 'Wait-StoppedQueries',
     'Start-Attempt', 'Set-AttemptResult', 'Set-AttemptError', 'Get-ErrorKind', 'ConvertTo-ExitCode', 'Read-ExitMessage', 'Set-RecordResult',
     'Get-CodeText', 'Get-InstallerKey', 'Get-FailureKey', 'Get-FailureInfo', 'Get-FailureLine',
-    'New-RunStep', 'Start-RunStep', 'Complete-RunStep'
+    'New-RunStep', 'Start-RunStep', 'Complete-RunStep',
+    'Get-OfflinePath', 'Get-OfflineText', 'Get-OfflineDate'
 )
 
 function Get-WorkerPrelude {

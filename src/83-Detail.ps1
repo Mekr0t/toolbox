@@ -29,6 +29,7 @@ function Get-DetailApp {
 function Get-VersionWanted {
     # -> the winget id whose version the open panel is waiting for, or nothing.
     $app = Get-DetailApp
+    if (-not (Test-Online)) { return }
     if (-not $app -or $app['installed'] -or $app['update'] -or (Test-Debloat $app)) { return }
     $id = Get-AppWingetId $app
     # It becomes part of a command line.

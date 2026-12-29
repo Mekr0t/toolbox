@@ -334,6 +334,36 @@ files are the same ones. GitHub mails you when it fails. It also fails until the
 first signed release is published. GitHub pauses scheduled workflows in a
 repository without activity for 60 days.
 
+## Without internet
+
+After the window opened with the catalog from the server, it saves that release in
+the background: the catalog, every payload and `toolbox.ps1`, each one checked
+first. When the server is gone later, Toolbox goes on with this copy and a banner
+says so. Tweaks and scripts work, installs still need the internet.
+
+The one-liner itself needs the server. Without it start the saved script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\ProgramData\Toolbox\offline\toolbox.ps1
+```
+
+It asks for administrator rights as usual, prefers the server when that answers,
+and takes the `TOOLBOX_*` variables below. It is the release that ran last on this
+PC, so use the one-liner again when you are back online.
+
+* The copy is used only when the server gives no answer or an error, and only files
+  that match the hashes inside the running script. A file with **wrong content**
+  from the server is never replaced by the copy: Toolbox says that it does not
+  match and stops, because somebody may have changed it.
+* The folder is locked to administrators like the rest of the data folder. One
+  that was there before is renamed to `offline.untrusted-*`; a link is refused.
+* The console modes use the copy too (one line says so) and never save one, nor
+  does a dry run or a folder in `TOOLBOX_BASE`.
+* Without a server and without a copy the window still opens: History, Backups and
+  Settings work, in English, and **Try again** loads the catalog without a restart.
+* "Offline" is what Windows says about the network. A virtual adapter (VMware,
+  Hyper-V) counts as one, and then the banner says that the server does not respond.
+
 ## Headless mode
 
 `iex` cannot take parameters, so the one-liner is configured with environment
@@ -845,6 +875,7 @@ the load order:
 | `13-Text.ps1` | window texts and their translation |
 | `20-Util.ps1` | http fetch and content hash check, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
+| `32-Offline.ps1` | the saved copy of a release: where, how it is checked and written |
 | `35-Installed.ps1` | local application inventory |
 | `40-Providers.ps1` | winget / choco / scoop / direct download |
 | `45-Snapshot.ps1` | local scheduled release and file hashes |
@@ -872,6 +903,7 @@ the load order:
 | `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
 | `86-History.ps1` | the History page, and the records it shares with Backups |
 | `87-Backups.ps1` | the Backups page: lists, restore panel, deleting |
+| `89-Offline.ps1` | connection banner, the window without a catalog, saving the copy |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -909,7 +941,7 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
-`history`, `history-front`, `backups`, `release`, `apps`, `apps-front`,
+`history`, `history-front`, `backups`, `release`, `offline`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
 `window-plan`, `window-run`, `window-history`)
 run two at a time at below normal priority, so the computer stays usable;
@@ -920,8 +952,8 @@ regression tests also cover failed commands,
 cancellation, backups and scheduled copies. Services, package changes, system
 cleanup and power plans are simulated, and winget is replaced by stand-ins, one
 of them a small program built for the test. The release tests use throwaway keys, a
-web server on localhost and `openssl` from Git for Windows. No SSH connection is
-needed.
+web server on localhost (in the `offline` group one that fails on demand) and
+`openssl` from Git for Windows. No SSH connection is needed.
 
 The server script has tests of its own (Git Bash or Linux, needs Python to build
 hostile archives). CI runs both suites and `shellcheck` on every push:
@@ -965,5 +997,6 @@ irm http://localhost:8080 | iex
 | `curl : A parameter cannot be found that matches 'sSI'` | in PowerShell `curl` is an alias for `Invoke-WebRequest`; use `curl.exe` |
 | 404 from a working Caddy | `dist/` is empty on the server -- run `.\deploy.ps1` |
 | `... does not match this Toolbox build` | the file on the server differs from the release; run `verify-release.ps1 -Url` |
+| the one-liner cannot be reached | start the saved copy, see **Without internet** |
 | `release x.y.z already exists with different content` | a version is published once; raise it |
 | no `Content-Type` on `/` | the Caddyfile `header` lines must sit inside the `route` block, after `try_files` |

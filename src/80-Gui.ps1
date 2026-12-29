@@ -91,7 +91,7 @@ function Step-UpdateQuery {
         Add-LogLine 'dim' "Update check: $($found.Count) catalog app(s) have an update."
         return
     }
-    if ($Ui.QueryDue -and -not $Ui.Running -and -not $Sync.StoppedQueries) {
+    if ($Ui.QueryDue -and -not $Ui.Running -and -not $Sync.StoppedQueries -and (Test-Online)) {
         $Ui.QueryDue = $false
         $Ui.Query = Start-UpdateQuery
         Update-EmptyTexts
@@ -121,6 +121,8 @@ function Start-GuiPlan {
     <#  Every run of the window starts here: the queries never run beside a plan.
         -Apps are the apps the run is about, their update markers go stale. #>
     param([hashtable] $Parameters, [object[]] $Apps)
+    # Every step would count as gone from the catalog.
+    if ($Toolbox.NoCatalog -and $Parameters.ContainsKey('Retry')) { Add-LogLine 'warn' 'A retry needs the catalog.'; return }
     Stop-GuiQuery
     $Toolbox.Reinstall = $false   # a step says so itself
     if (-not (Start-ToolboxPlan @Parameters)) { return }
@@ -262,6 +264,12 @@ function Set-StatusBar {
     if ($new -and $Ui.Running -and $Ui.Page -ne 'run') { Send-LiveText $Ui.StatusText }
 }
 
+function Build-CatalogPanels {
+    foreach ($kind in 'apps', 'tweaks', 'scripts') {
+        Build-Panel -Kind $kind -Items @($Toolbox.Manifest[$kind]) -Panel $Ui[$kind.Substring(0, 1).ToUpper() + $kind.Substring(1) + 'Panel']
+    }
+}
+
 function New-ToolboxWindow {
     <#  The window with its lists and handlers, ready to be shown. Needs the
         manifest and the settings. #>
@@ -281,13 +289,12 @@ function New-ToolboxWindow {
     Set-WindowTheme $Settings['theme']
     Set-WindowTexts
     $window.Icon = New-WindowIcon (Resolve-Theme $Settings['theme'])
+    if ($Toolbox.NoCatalog) { $Ui.CheckResult = @{ Error = $Toolbox.NoCatalog } }
 
     $Ui.LogBox.Document.Blocks.Clear()
     $Ui.LogBox.Document.Blocks.Add((New-Object Windows.Documents.Paragraph))
 
-    Build-Panel -Kind 'apps'    -Items @($Toolbox.Manifest.apps)    -Panel $Ui.AppsPanel
-    Build-Panel -Kind 'tweaks'  -Items @($Toolbox.Manifest.tweaks)  -Panel $Ui.TweaksPanel
-    Build-Panel -Kind 'scripts' -Items @($Toolbox.Manifest.scripts) -Panel $Ui.ScriptsPanel
+    Build-CatalogPanels
     $Ui.SortBy = 'name'
     $Ui.SortDown = $false
     $Ui.AppFilter = 'all'
@@ -311,13 +318,14 @@ function New-ToolboxWindow {
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
+    Register-OfflineEvents
     Set-WindowPlacement
     Sync-SettingControls
     Update-WindowState
     Update-CatalogStatus
     Update-Filter
     Set-StatusBar ''
-    Show-Page $Settings['start']
+    Show-Page $(if ($Toolbox.NoCatalog) { 'apps' } else { $Settings['start'] })
     $Ui.Applying = $false
     $window
 }
@@ -332,7 +340,7 @@ function Register-GuiEvents {
 }
 
 function Show-Toolbox {
-    $Toolbox.Manifest = Get-ToolboxManifest
+    try { $Toolbox.Manifest = Get-ToolboxManifest } catch { Set-NoCatalog $_ }
     Read-Settings
 
     Set-TaskbarIdentity
@@ -361,6 +369,8 @@ function Show-Toolbox {
                 $found.Entries, $found.Installed, $found.Total, $found.Ms)
             $Ui.RestartPending.Visibility = if (Test-RestartPending) { 'Visible' } else { 'Collapsed' }
         }
+        Step-Connection
+        Step-OfflineCopy
         Step-UpdateQuery
         Step-TweakQuery
         Step-VersionQuery
@@ -378,12 +388,14 @@ function Show-Toolbox {
     Update-HistoryList
     $Ui.NeedsIcons = $true
     $Ui.NeedsScan = $true
-    $Ui.QueryDue = $true    # starts with the first tick, after the window is up
-    $Ui.TweaksDue = $true
+    # They start with the first tick, after the window is up.
+    $Ui.QueryDue = $Ui.TweaksDue = $Ui.CopyDue = -not $Toolbox.NoCatalog
     Update-EmptyTexts       # "looking", not "up to date", until the first tick
     Add-LogLine 'step' "Toolbox v$($Toolbox.Version) ready. Catalog: $($Toolbox.BaseUrl)"
     Add-LogLine 'dim'  "Log file: $($Toolbox.LogFile)"
+    if ($Toolbox.NoCatalog) { Add-LogLine 'err' "The catalog could not be loaded: $($Toolbox.NoCatalog)" }
+    elseif ($Toolbox.Offline) { Add-LogLine 'warn' "The server does not answer, the catalog is a saved copy: $($Toolbox.WebError)" }
 
     try { [void]$window.ShowDialog() }
-    finally { $timer.Stop(); Stop-GuiQuery; Close-UpdateQueries; Stop-CatalogCheck; Stop-SourceCheck }
+    finally { $timer.Stop(); Stop-GuiQuery; Close-UpdateQueries; Stop-CatalogCheck; Stop-SourceCheck; Stop-OfflineCopy }
 }

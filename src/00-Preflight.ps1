@@ -13,6 +13,8 @@ $Toolbox = @{
     BaseUrl    = '{{BASE_URL}}'.TrimEnd('/')
     DataDir    = (Join-Path $env:ProgramData 'Toolbox')
     Manifest   = $null
+    WebError   = ''        # why the server did not answer last time, '' once it does
+    Offline    = $null     # @{ Date } while files of the saved copy are in use, see 32-Offline
 }
 
 # Local development override:  $env:TOOLBOX_BASE = 'http://localhost:8080'

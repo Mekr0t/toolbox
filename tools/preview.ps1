@@ -39,7 +39,7 @@ foreach ($module in Get-ChildItem (Join-Path $root 'src') -Filter *.ps1 | Sort-O
 }
 
 function Get-RemoteText {
-    param([string] $Path)
+    param([string] $Path, [switch] $WebOnly)
     Get-Content (Join-Path $Toolbox.BaseUrl ($Path -replace '/', '\')) -Raw
 }
 

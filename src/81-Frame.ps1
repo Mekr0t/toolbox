@@ -109,6 +109,7 @@ function Update-PageHeader {
     $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
     $Ui.SearchArea.Visibility = if ($page -in 'apps', 'updates', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
     $Ui.BackupHead.Visibility = if ($page -eq 'backups') { 'Visible' } else { 'Collapsed' }
+    Update-OfflineViews
 }
 
 # --- sidebar -----------------------------------------------------------------
@@ -238,12 +239,13 @@ function Set-LogPanel {
 
 # --- catalog -----------------------------------------------------------------
 
-function Get-CatalogSourceText {
+function Get-CatalogHost {
     $base = [string]$Toolbox.BaseUrl
     $uri = $null
-    if ([Uri]::TryCreate($base, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in 'http', 'https') { $base = $uri.Authority }
-    '{0}, {1}' -f $base, $Toolbox.Version
+    if ([Uri]::TryCreate($base, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in 'http', 'https') { $uri.Authority } else { $base }
 }
+
+function Get-CatalogSourceText { '{0}, {1}' -f (Get-CatalogHost), $Toolbox.Version }
 
 function Update-CatalogStatus {
     if (-not $Ui.CatalogSource) { return }
@@ -254,51 +256,62 @@ function Update-CatalogStatus {
 
     $result = $Ui.CatalogResult
     $Ui.BtnCheckCatalog.IsEnabled = -not $Ui.Check
-    $reachable = -not ($Ui.CheckResult -and $Ui.CheckResult.Error)
+    $state = Get-ConnectionState
+    $reachable = $state -eq 'ok'
     if ($Ui.Check) {
         $result.Text = Get-Text 'Checking the connection...'
         Set-ColourKey $result 'Muted'
-    } elseif ($Ui.CheckResult) {
-        $result.Text = if ($reachable) { Get-Text 'Connected, the catalog was fetched.' }
-                       else { Get-Text 'Not reachable: {0}' $Ui.CheckResult.Error }
+    } elseif ($Ui.CheckResult -or -not $reachable) {
+        $result.Text = switch ($state) {
+            'ok'       { Get-Text 'Connected, the catalog was fetched.' }
+            'offline'  { Get-Text 'You are offline.' }
+            'mismatch' { Get-Text 'The catalog on the server does not match this Toolbox build.' }
+            default    { Get-Text 'Not reachable: {0}' $(if ($Ui.CheckResult.Error) { $Ui.CheckResult.Error } else { $Toolbox.WebError }) }
+        }
         Set-ColourKey $result $(if ($reachable) { 'Ok' } else { 'Red' })
     }
-    $result.Visibility = if ($Ui.Check -or $Ui.CheckResult) { 'Visible' } else { 'Collapsed' }
+    $result.Visibility = if ($Ui.Check -or $Ui.CheckResult -or -not $reachable) { 'Visible' } else { 'Collapsed' }
 
     $icon = if ($reachable) { 'plug-connected' } else { 'cloud-off' }
     $Ui.FootCatalogIcon.Data = [Windows.Media.Geometry]::Parse('F1 ' + $IconData[$icon])
     $Ui.FootCatalogIcon.SetResourceReference([Windows.Shapes.Shape]::FillProperty, $(if ($reachable) { 'Ok' } else { 'Amber' }))
     $Ui.FootCatalogText.Text = if ($reachable) { Get-Text 'Catalog connected' } else { Get-Text 'Catalog unavailable' }
     if ($Ui.FootCatalog.ToolTip) { $Ui.FootCatalog.ToolTip = $Ui.FootCatalogText.Text }
+    $Ui.Connection = $state
+    Update-OfflineViews
 }
 
 function Start-CatalogCheck {
     # Fetches the manifest again in a runspace of its own; the window stays free.
+    # Asks the server, not the saved copy. A missing catalog is brought along.
     if ($Ui.Check) { return }
-    $prelude = ('Get-RemoteText', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash' | ForEach-Object {
+    $prelude = ('Get-RemoteText', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash', 'ConvertTo-Hashtable', 'ConvertTo-Catalog' | ForEach-Object {
         "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}"
     }) -join "`n"
     $body = @'
-try { [void](Get-RemoteText 'manifest.json' | ConvertFrom-Json); '' }
-catch { [string]$_.Exception.GetBaseException().Message }
+try {
+    $text = Get-RemoteText 'manifest.json' -WebOnly
+    if ($Toolbox.NoCatalog) { @{ Error = ''; Catalog = ConvertTo-Catalog $text } }
+    else { [void]($text | ConvertFrom-Json); @{ Error = '' } }
+} catch { @{ Error = [string]$_.Exception.GetBaseException().Message } }
 '@
     $shell = [powershell]::Create()
     [void]$shell.AddScript("param(`$Toolbox)`n`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n$prelude`n$body").
         AddArgument($Toolbox)
     $Ui.Check = @{ Shell = $shell; Handle = $shell.BeginInvoke() }
-    $Ui.CheckResult = $null
     Update-CatalogStatus
 }
 
 function Step-CatalogCheck {
     # Called by the heartbeat. Never waits.
     if (-not $Ui.Check -or -not $Ui.Check.Handle.IsCompleted) { return }
-    $problem = try { [string](@($Ui.Check.Shell.EndInvoke($Ui.Check.Handle)) | Select-Object -Last 1) }
-               catch { [string]$_.Exception.GetBaseException().Message }
+    if ($Toolbox.NoCatalog -and $Ui.Running) { return }   # the lists are built after the run
+    $found = try { @($Ui.Check.Shell.EndInvoke($Ui.Check.Handle)) | Select-Object -Last 1 }
+             catch { @{ Error = [string]$_.Exception.GetBaseException().Message } }
+    if ($found -isnot [hashtable]) { $found = @{ Error = 'no answer' } }
     $Ui.Check.Shell.Dispose()
     $Ui.Check = $null
-    $Ui.CheckResult = @{ Error = $problem }
-    Update-CatalogStatus
+    Complete-CatalogCheck $found
 }
 
 function Stop-CatalogCheck {
