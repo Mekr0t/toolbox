@@ -70,8 +70,10 @@ function Get-TweakBackupList {
 
 function Remove-HistoryEntry {
     <#  Deletes one record for good. The backups behind "Undo" stay. A restore
-        that points to it simply no longer finds it, see Set-RestoredFlags. #>
-    param([string] $Id)
+        that points to it simply no longer finds it, see Set-RestoredFlags.
+        With -OlderThan only if Test-RecordOld still agrees: another Toolbox may
+        have used the record since. #>
+    param([string] $Id, $OlderThan)
     if (-not (Test-OperationId $Id)) { return @{ Ok = $false; Error = 'This is not a history entry' } }
     if ($Toolbox.DryRun) { return @{ Ok = $false; Error = 'A dry run changes nothing' } }
     $mutex = $null
@@ -87,6 +89,7 @@ function Remove-HistoryEntry {
                 return @{ Ok = $false; Error = 'The history is behind a link' }
             }
         }
+        if ($OlderThan -and -not (Test-RecordOld (Read-Operation $Id) $OlderThan)) { return @{ Ok = $false; Error = '' } }
         [IO.File]::Delete($file)
         @{ Ok = $true; Error = '' }
     } catch { @{ Ok = $false; Error = [string]$_.Exception.GetBaseException().Message } }
@@ -94,6 +97,41 @@ function Remove-HistoryEntry {
         if ($held) { $mutex.ReleaseMutex() }
         if ($mutex) { $mutex.Dispose() }
     }
+}
+
+# What Remove-OldHistory needs in a runspace, besides $Toolbox.
+$KeepQueryFunctions = 'ConvertTo-Hashtable', 'Get-ItemProp', 'Test-OperationId', 'Get-OperationPath', 'Read-Operation', 'Get-OperationStart',
+    'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Get-ToolboxMutexName', 'New-ToolboxMutex', 'Enter-ToolboxMutex', 'Test-RecordOld',
+    'Remove-HistoryEntry', 'Remove-OldHistory'
+
+function Test-RecordOld {
+    # Older than the limit, and without a tweak that can still be put back.
+    param([hashtable] $Operation, [DateTime] $Limit)
+    $start = Get-OperationStart $Operation
+    if (-not $start -or $start -ge $Limit) { return $false }
+    -not @($Operation.actions | Where-Object { $_.kind -notin 'install', 'uninstall', 'update', 'script' -and (Test-ActionRestorable $_) }).Count
+}
+
+function Remove-OldHistory {
+    <#  Deletes the records older than -Days, except those Test-RecordOld keeps and
+        those that cannot be read. The lock is taken for each one alone, so that a
+        run that begins meanwhile is not refused; it sets $State.Stop first.
+        -> @{ Removed; Error } #>
+    param([int] $Days, [hashtable] $State)
+    $limit = [DateTime]::Now.AddDays(-$Days)
+    $result = @{ Removed = 0; Error = '' }
+    if (-not [IO.Directory]::Exists($Toolbox.HistoryDir)) { return $result }
+    foreach ($file in [IO.Directory]::GetFiles($Toolbox.HistoryDir, '*.json')) {
+        if ($State.Stop) { break }
+        # The id starts with the local day, which spares reading the newer ones.
+        $id = [IO.Path]::GetFileNameWithoutExtension($file)
+        if (-not (Test-OperationId $id) -or $id.Substring(0, 8) -gt $limit.ToString('yyyyMMdd')) { continue }
+        try { $old = Test-RecordOld (Read-Operation $id) $limit } catch { continue }
+        if (-not $old) { continue }
+        $done = Remove-HistoryEntry $id -OlderThan $limit
+        if ($done.Ok) { $result.Removed++ } elseif ($done.Error) { $result.Error = $done.Error; break }
+    }
+    $result
 }
 
 # --- restore points of Windows -----------------------------------------------
@@ -244,8 +282,9 @@ function Get-SavedFileList {
 function Get-AppListSteps {
     <#  -File is an entry of Get-SavedFileList. -> @{ Steps; Installed; Unknown }:
         install steps with the catalog's own entries, how many of its apps are
-        on the PC already, and the ids the catalog does not have. #>
-    param([hashtable] $File, [object[]] $Apps)
+        on the PC already, and the ids the catalog does not have. With
+        -Reinstall those on the PC are installed again. #>
+    param([hashtable] $File, [object[]] $Apps, [switch] $Reinstall)
     $byId = @{}
     foreach ($app in $Apps) {
         $id = if ($app) { Get-AppWingetId $app }
@@ -255,8 +294,9 @@ function Get-AppListSteps {
     foreach ($id in $File.Ids) {
         $app = $byId[[string]$id]
         if (-not $app) { $result.Unknown += [string]$id }
-        elseif (Test-PlanAppPresent $app) { $result.Installed++ }
-        else { $result.Steps += @{ Kind = 'install'; Item = $app } }
+        elseif (Test-PlanAppPresent $app) {
+            if ($Reinstall) { $result.Steps += @{ Kind = 'install'; Item = $app; Reinstall = $true } } else { $result.Installed++ }
+        } else { $result.Steps += @{ Kind = 'install'; Item = $app } }
     }
     $result
 }

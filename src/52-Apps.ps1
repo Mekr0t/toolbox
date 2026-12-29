@@ -131,8 +131,8 @@ function Get-RequiredIds {
 function Expand-Requirements {
     <#  Puts what an app needs in front of it: the missing requirements are
         added, ones already in the plan are moved up, everything else keeps its
-        order. -> @{ Plan; Notes } #>
-    param([object[]] $Plan, [object[]] $Apps, [string[]] $Installed)
+        order. With -NoAdd nothing is added. -> @{ Plan; Notes } #>
+    param([object[]] $Plan, [object[]] $Apps, [string[]] $Installed, [switch] $NoAdd)
     $byId = @{}
     foreach ($app in $Apps) { if ($app.id) { $byId[[string]$app.id] = $app } }
     $wanted = @{}
@@ -148,7 +148,7 @@ function Expand-Requirements {
         $placed[$id] = $true   # before recursing, so a cycle cannot loop
         foreach ($need in @($Step.Item.requires | Where-Object { $_ })) {
             if ($wanted[$need]) { & $place $wanted[$need] }
-            elseif (-not $placed[$need] -and $byId[$need] -and $Installed -notcontains $need) {
+            elseif (-not $NoAdd -and -not $placed[$need] -and $byId[$need] -and $Installed -notcontains $need) {
                 [void]$notes.Add(('{0} needs {1}, which is not installed: added' -f $Step.Item.name, $byId[$need].name))
                 & $place @{ Kind = 'install'; Item = $byId[$need] }
             }

@@ -56,6 +56,15 @@ $XamlFrame = @'
         <Path Data="M0,5.5 H10" Width="10" Height="10" Stroke="{DynamicResource Fg}" StrokeThickness="1"/>
       </Button>
     </DockPanel>
+    <!-- Between the name and the buttons, in the middle of the window. The window can be dragged beside it. -->
+    <Button x:Name="BtnFind" Grid.Row="0" Style="{StaticResource FindButton}" Margin="170,0" MaxWidth="420"
+            AutomationProperties.Name="Search everywhere" AutomationProperties.AcceleratorKey="Ctrl+K">
+      <DockPanel>
+        <Viewbox DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0"><Canvas Width="20" Height="20"><Path Data="@search@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+        <TextBlock x:Uid="fixed" DockPanel.Dock="Right" Text="Ctrl+K" FontSize="12" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock Text="Search everywhere" FontSize="14" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Button>
 
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
@@ -465,7 +474,58 @@ $XamlPages = @'
                       </StackPanel>
                     </Border>
 
-                    <TextBlock Text="Plan" Style="{StaticResource GroupTitle}"/>
+                    <TextBlock Text="Installs" Style="{StaticResource GroupTitle}"/>
+                    <Border Style="{StaticResource CardBox}">
+                      <StackPanel>
+                        <Border Style="{StaticResource FirstRow}">
+                          <DockPanel>
+                            <ComboBox x:Name="SetManager" DockPanel.Dock="Right" Width="190" AutomationProperties.Name="Preferred package manager">
+                              <ComboBoxItem x:Uid="fixed" Tag="winget" Content="winget"/>
+                              <ComboBoxItem x:Uid="fixed" Tag="choco" Content="Chocolatey"/>
+                            </ComboBox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Preferred package manager" FontWeight="SemiBold"/>
+                              <TextBlock Text="The other one is used when the first fails. Updates always go through winget." Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ToggleButton x:Name="SetNeeds" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="Add dependencies"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Add dependencies" FontWeight="SemiBold"/>
+                              <TextBlock Text="SSHFS-Win for example adds WinFsp. Otherwise the plan only shows what is missing." Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ToggleButton x:Name="SetSkip" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="Skip installed apps"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Skip installed apps" FontWeight="SemiBold"/>
+                              <TextBlock Text="In presets and lists. Otherwise they are installed again." Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ComboBox x:Name="SetRetries" DockPanel.Dock="Right" Width="190" AutomationProperties.Name="Retry after a failure">
+                              <ComboBoxItem Tag="0" Content="Do not retry"/>
+                              <ComboBoxItem Tag="1" Content="1 retry"/>
+                              <ComboBoxItem Tag="2" Content="2 retries"/>
+                            </ComboBox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Retry after a failure" FontWeight="SemiBold"/>
+                              <TextBlock Text="Helps when the network drops or another installation is running" Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Safety and backups" Style="{StaticResource GroupTitle}"/>
                     <Border Style="{StaticResource CardBox}">
                       <StackPanel>
                         <Border Style="{StaticResource FirstRow}">
@@ -488,6 +548,34 @@ $XamlPages = @'
                             </StackPanel>
                           </DockPanel>
                         </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ComboBox x:Name="SetKeep" DockPanel.Dock="Right" Width="190" AutomationProperties.Name="Keep history">
+                              <ComboBoxItem Tag="all" Content="Forever"/>
+                              <ComboBoxItem Tag="365" Content="1 year"/>
+                              <ComboBoxItem Tag="90" Content="90 days"/>
+                            </ComboBox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Keep history" FontWeight="SemiBold"/>
+                              <TextBlock Text="Records with tweaks that can still be restored always stay" Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <Button x:Name="BtnOpenBackups" DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="0"
+                                    VerticalAlignment="Center" AutomationProperties.Name="Open Backups">
+                              <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@archive@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+                                <TextBlock Text="Open Backups" VerticalAlignment="Center"/>
+                              </StackPanel>
+                            </Button>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Backups" FontWeight="SemiBold"/>
+                              <TextBlock Text="Everything you can go back to" Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
                       </StackPanel>
                     </Border>
 
@@ -507,6 +595,16 @@ $XamlPages = @'
                               <TextBlock Text="Catalog source" FontWeight="SemiBold"/>
                               <TextBlock x:Name="CatalogSource" Style="{StaticResource RowSub}"/>
                               <TextBlock x:Name="CatalogResult" Style="{StaticResource RowSub}" Visibility="Collapsed"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ToggleButton x:Name="SetDiagnostic" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="Diagnostic mode"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Diagnostic mode" FontWeight="SemiBold"/>
+                              <TextBlock Text="A more detailed log of every step" Style="{StaticResource RowSub}"/>
                             </StackPanel>
                           </DockPanel>
                         </Border>
@@ -959,6 +1057,46 @@ $XamlFoot = @'
             </DockPanel>
           </Border>
         </Grid>
+      </Border>
+    </Grid>
+
+    <!-- ============ search everywhere, 89-Search.ps1 ============ -->
+    <!-- The shade lets the mouse through over the title bar, so its buttons go on working. -->
+    <Grid x:Name="FindLayer" Grid.RowSpan="2" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle"
+          KeyboardNavigation.ControlTabNavigation="None">
+      <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Rectangle Grid.RowSpan="2" Fill="#80000000" IsHitTestVisible="False"/>
+      <Border x:Name="FindShade" Grid.Row="1" Background="Transparent">
+        <Border x:Name="FindCard" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8"
+                MaxWidth="640" Margin="20,22,20,40" VerticalAlignment="Top">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Height="52" Margin="18,0,8,0">
+              <Viewbox DockPanel.Dock="Left" Width="18" Height="18" Margin="0,0,12,0"><Canvas Width="20" Height="20"><Path Data="@search@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+              <Button x:Name="BtnFindClose" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="36" Height="36" VerticalAlignment="Center"
+                      AutomationProperties.Name="Close" ToolTip="Close">
+                <Viewbox Width="18" Height="18"><Canvas Width="20" Height="20"><Path Data="@dismiss@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+              </Button>
+              <Grid>
+                <TextBox x:Name="FindBox" Style="{StaticResource FindInput}" MaxLength="100" AutomationProperties.Name="Search everywhere"/>
+                <TextBlock x:Name="FindHint" Text="App, tweak, preset or action" FontSize="16" Foreground="{DynamicResource Muted}" Margin="2,0,0,0"
+                           VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+            </DockPanel>
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,9">
+              <DockPanel>
+                <TextBlock x:Name="FindCount" x:Uid="fixed" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Muted}" Margin="16,0,0,0"/>
+                <TextBlock Text="Arrows: select, Enter: open, Esc: close" FontSize="12" Foreground="{DynamicResource Muted}"/>
+              </DockPanel>
+            </Border>
+            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+              <Grid>
+                <ListBox x:Name="FindList" Style="{StaticResource FindResults}" AutomationProperties.Name="Search results"/>
+                <TextBlock x:Name="FindNone" Text="Nothing found. Try a shorter word." Foreground="{DynamicResource Muted}" Margin="18,24" TextWrapping="Wrap"
+                           Visibility="Collapsed"/>
+              </Grid>
+            </Border>
+          </DockPanel>
+        </Border>
       </Border>
     </Grid>
   </Grid>

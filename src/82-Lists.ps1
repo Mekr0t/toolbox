@@ -1052,6 +1052,7 @@ function Update-AppList {
     Update-Detail
     Update-Badge
     Update-PresetPages
+    Update-Search
 }
 
 function Update-Badge {
@@ -1069,8 +1070,8 @@ function Add-ListToPlan {
     # A preset or a saved list: what is not in place yet joins the plan.
     param([hashtable] $List, [string] $Name, [string] $Shown, [int] $Unknown)
     if ($Ui.Running) { return }
-    $found = Get-PresetSteps -Preset $List -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates
-    $new = @($found.Steps | Where-Object { -not (Test-StepAction $Ui.PlanSteps[(Get-PlanKey $_)] $_.Kind) })
+    $found = Get-PresetSteps -Preset $List -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates -Reinstall:(Test-ReinstallLists)
+    $new = @($found.Steps | Where-Object { -not (Test-StepAction $Ui.PlanSteps[(Get-PlanKey $_)] (Get-StepAction $_)) })
     Add-LogLine 'info' "'$Name': $($new.Count) added to the plan, $($found.Skipped) already in place. Nothing was run."
     Add-GuiSteps $new -Note @{ Kind = 'list'; Values = $Shown, $new.Count, $found.Skipped, $Unknown }
     Show-Page 'plan'

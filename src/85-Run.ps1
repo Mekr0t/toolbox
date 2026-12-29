@@ -53,12 +53,13 @@ function Get-StepVerb {
 
 function Get-StepWord {
     param([hashtable] $Step, [string] $Status)
-    switch ($Status) {
+    $word = switch ($Status) {
         'pending' { return Get-Text 'Waiting' }
-        'running' { return Get-StepVerb $Step.Kind }
-        'ok'      { return $(if ($Step.Kind -eq 'point') { Get-Text 'Created' } else { Get-Text 'Done' }) }
-        'failed'  { return ConvertTo-Sentence (Get-Text 'failed') }
+        'running' { Get-StepVerb $Step.Kind }
+        'ok'      { if ($Step.Kind -eq 'point') { Get-Text 'Created' } else { Get-Text 'Done' } }
+        'failed'  { ConvertTo-Sentence (Get-Text 'failed') }
     }
+    if ($word) { return $(if ($Step.Retries) { '{0}, {1}' -f $word, (Get-RetryText $Step.Retries) } else { $word }) }
     $why = switch ($Step.Reason) {
         'installed' { Get-Text 'already installed' }
         'unchanged' { Get-Text 'already as it was before' }
@@ -68,6 +69,8 @@ function Get-StepWord {
     }
     (@((ConvertTo-Sentence (Get-Text 'skipped')), $why) | Where-Object { $_ }) -join ', '
 }
+
+function Get-RetryText { param([int] $Count) Get-PluralText $Count '{0} retry' '{0} retries' }
 
 function Get-DurationText {
     param([double] $Seconds)
@@ -154,6 +157,7 @@ function Set-RunRow {
     $step = $Row.Step
     $look = $StepLook[$Status]
     Set-Glyph $Row.Icon $look[0] $look[1]
+    $Row.Retries = $step.Retries
     $Row.Word.Text = Get-StepWord $step $Status
     Set-ColourKey $Row.Word $look[1]
     $Row.Time.Text = $Row.Shown = Get-StepTime $step $Status
@@ -303,7 +307,7 @@ function Step-RunPage {
     $changed = $null
     foreach ($row in $run.Rows) {
         $status = $row.Step.Status
-        if ($status -ne $row.Status) { Set-RunRow $row $status; $changed = $row }
+        if ($status -ne $row.Status -or $row.Step.Retries -ne $row.Retries) { Set-RunRow $row $status; $changed = $row }
         elseif ($status -eq 'running') {
             $time = Get-StepTime $row.Step $status
             if ($time -cne $row.Shown) { $row.Time.Text = $row.Shown = $time }
@@ -404,8 +408,8 @@ function Complete-RunPage {
     $Ui.RunScroll.ScrollToTop()
     if ($Ui.Page -ne 'run') { Send-LiveText $Ui.StatusText; return }
     Send-LiveText $Ui.PageTitle ('{0}. {1}' -f $Ui.PageTitle.Text, (@(Get-RunNumbers | ForEach-Object { $_[0] }) -join ', '))
-    # Whoever reads the log is left there.
-    if ($Ui.LogPanel.IsKeyboardFocusWithin) { return }
+    # Whoever reads the log or searches is left there.
+    if ($Ui.LogPanel.IsKeyboardFocusWithin -or $Ui.FindOpen) { return }
     $Ui.Tabs.UpdateLayout()
     foreach ($button in $run.Buttons) { if ($button.Focus()) { break } }
 }

@@ -13,7 +13,7 @@ $WorkerFunctions = @(
     'Initialize-Choco', 'Install-ViaChoco', 'Uninstall-ViaChoco',
     'Get-ScoopShim', 'Initialize-Scoop', 'Install-ViaScoop', 'Uninstall-ViaScoop',
     'Save-ReapplySnapshot', 'Install-ViaDownload', 'Uninstall-ViaAppx', 'Invoke-InstallStep', 'Invoke-UninstallStep', 'Invoke-Payload',
-    'Install-CatalogApp', 'Uninstall-CatalogApp',
+    'Get-InstallSteps', 'Install-CatalogApp', 'Uninstall-CatalogApp', 'Get-RetryCause', 'Wait-Retry',
     'Get-TweakBackupPath', 'Get-TweakBackup', 'Save-TweakBackup', 'Set-RegValue', 'Get-RegSnapshot', 'Restore-RegSnapshot',
     'Set-CatalogTweak', 'Undo-CatalogTweak', 'Invoke-CatalogScript',
     'ConvertTo-RegData', 'Get-RegComparable', 'Get-ServiceDelayed', 'Get-ServiceState', 'Set-ServiceState',
@@ -169,7 +169,7 @@ $WorkerBody = {
 
         if (-not $source) {
             $expanded = Expand-Requirements -Plan $Plan -Apps $catalog `
-                -Installed @($found.Keys | Where-Object { $found[$_] -eq $true })
+                -Installed @($found.Keys | Where-Object { $found[$_] -eq $true }) -NoAdd:($RunOptions.AddNeeds -eq $false)
             foreach ($note in $expanded.Notes) { Write-Log $note 'info' }
             $Plan = @($expanded.Plan)
             $total = $Plan.Count
@@ -341,22 +341,38 @@ $WorkerBody = {
                     if ($action.Kind -eq 'install' -and -not $source) {
                         $need = @($action.Item.requires | Where-Object { $_ -and $broken.ContainsKey($_) })
                         if ($need) { throw "needs $($broken[$need[0]]), which failed" }
+                        if ($RunOptions.AddNeeds -eq $false) {
+                            # The plan was made before this look at the PC.
+                            $need = @($action.Item.requires | Where-Object { $_ -and $found[$_] -eq $false -and -not $done[$_] })
+                            if ($need) { throw "needs $($lookup[$need[0]].name), which is not installed" }
+                        }
                     }
                     if ($action.Kind -eq 'uninstall' -and $appId) {
                         $users = @($catalog | Where-Object {
                             @($_.requires) -contains $appId -and $found[[string]$_.id] -eq $true -and -not $gone[[string]$_.id] })
                         foreach ($user in $users) { Write-Log "$($user.name) is installed and needs $label" 'warn' }
                     }
-                    $ok = switch ($action.Kind) {
-                        # Still here, so a reinstall was asked for.
-                        'install'   { Install-CatalogApp    $action.Item (-not $source -and $appId -and $found[$appId] -eq $true) }
-                        'uninstall' { Uninstall-CatalogApp  $action.Item }
-                        'update'    { Update-CatalogApp     $action.Item }
-                        'tweak'     { Set-CatalogTweak      $action.Item }
-                        'untweak'   { Undo-CatalogTweak     $action.Item }
-                        'script'    { Invoke-CatalogScript  $action.Item }
-                        'revert'    { Invoke-RevertAction $source $source.actions[$action.Index] }
-                        default     { Write-Log "unknown action '$($action.Kind)'" 'err'; $false }
+                    for ($try = 1; ; $try++) {
+                        $ok = switch ($action.Kind) {
+                            # Still here, so a reinstall was asked for.
+                            'install'   { Install-CatalogApp    $action.Item (-not $source -and $appId -and $found[$appId] -eq $true) }
+                            'uninstall' { Uninstall-CatalogApp  $action.Item }
+                            'update'    { Update-CatalogApp     $action.Item }
+                            'tweak'     { Set-CatalogTweak      $action.Item }
+                            'untweak'   { Undo-CatalogTweak     $action.Item }
+                            'script'    { Invoke-CatalogScript  $action.Item }
+                            'revert'    { Invoke-RevertAction $source $source.actions[$action.Index] }
+                            default     { Write-Log "unknown action '$($action.Kind)'" 'err'; $false }
+                        }
+                        # Only apps, and only what may be over soon: a tweak or a script may have been half done.
+                        if ($ok -or $action.Kind -notin $appKinds -or $try -gt $RunOptions.Retries) { break }
+                        $cause = Get-RetryCause $StepAttempts
+                        if (-not $cause) { break }
+                        Wait-Retry $cause $try
+                        if ($Sync.Cancel) { break }
+                        $live.Retries = $try
+                        if ($record) { $record.retries = $try }
+                        $StepAttempts.Clear()   # the record tells of the last try
                     }
                     $success = [bool]$ok
                     if (-not $ok) { $failed++; $Sync.Failed = $failed }
@@ -457,8 +473,10 @@ function Start-ToolboxPlan {
         recorded operation instead, or with Only (action indexes) just those of
         its actions, and -Retry @{ Id } repeats what failed in one; the worker
         builds those plans itself. -RestorePoint creates one before a -Plan
-        changes anything. #>
-    param([object[]] $Plan, [string] $Title, [hashtable] $Restore, [hashtable] $Retry, [bool] $RestorePoint)
+        changes anything. -Options are the settings of the window for its runs:
+        Manager ('winget' or 'choco' first), AddNeeds, Retries with Wait (seconds
+        before the first one) and Detail. The console passes none. #>
+    param([object[]] $Plan, [string] $Title, [hashtable] $Restore, [hashtable] $Retry, [bool] $RestorePoint, [hashtable] $Options)
     if (-not $Restore -and -not $Retry -and (-not $Plan -or $Plan.Count -eq 0)) { Write-Log 'Nothing selected.' 'warn'; return $false }
     if ($Sync.Busy) { Write-Log 'Already running.' 'warn'; return $false }
 
@@ -480,6 +498,7 @@ function Start-ToolboxPlan {
     $rs.SessionStateProxy.SetVariable('RestoreRequest', $Restore)
     $rs.SessionStateProxy.SetVariable('RetryRequest', $Retry)
     $rs.SessionStateProxy.SetVariable('RestorePoint', $RestorePoint)
+    $rs.SessionStateProxy.SetVariable('RunOptions', $Options)
     foreach ($name in 'WingetOk', 'WingetErrors', 'InstallerErrors', 'FailureTexts') {
         $rs.SessionStateProxy.SetVariable($name, (Get-Variable $name -ValueOnly))
     }

@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'backups', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'backups', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview', 'settings', 'search')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'backups', 'core', 'listing', 'headless', 'regression', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview') {
+        foreach ($name in 'history', 'history-front', 'backups', 'core', 'listing', 'headless', 'regression', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview', 'settings', 'search') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -501,6 +501,10 @@ $CheckGroup = 'presets'
 . (Join-Path $PSScriptRoot 'preset-tests.ps1')
 $CheckGroup = 'overview'
 . (Join-Path $PSScriptRoot 'overview-tests.ps1')
+$CheckGroup = 'settings'
+. (Join-Path $PSScriptRoot 'settings-tests.ps1')
+$CheckGroup = 'search'
+. (Join-Path $PSScriptRoot 'search-tests.ps1')
 . (Join-Path $PSScriptRoot 'offline-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {

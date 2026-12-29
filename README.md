@@ -891,6 +891,30 @@ restore point and asks about a higher risk, a catalog connection check
 and the log folder. They are saved per Windows account in the data folder, as is
 the window size. The detailed log opens from the status bar.
 
+These settings are for runs of the window; the console does not use them:
+
+* **Preferred package manager**: whether winget or Chocolatey is tried first. The
+  other one stays the fallback, and updates always go through winget.
+* **Add dependencies**: when off, a missing one is a conflict in the plan. An app
+  whose dependency turns out to be missing during the run fails and says so.
+* **Skip installed apps**: when off, presets and lists install them again.
+* **Retry after a failure**: up to two more tries of an app when the network, a
+  server, the winget source or another installation got in the way, 10 and 20
+  seconds later (30 and 60 for another installation). Tweaks, scripts and the
+  restore point are never tried again.
+* **Keep history**: records older than 90 days or a year are deleted after the start
+  and after a run. Choosing less asks first. A record with a tweak that can still be
+  restored always stays, and so does one that cannot be read.
+* **Diagnostic mode**: the log gets every command with its arguments, its whole output
+  and its exit code.
+
+### Search everywhere
+
+`Ctrl+K`, or the field in the title bar, finds apps, tweaks, scripts, presets, pages
+and actions by their Slovak or English names, ids and descriptions; accents do not
+matter. The arrows, Home and End choose, Enter opens, Esc closes. `uninstall git`
+finds that action directly. An action only joins the plan, nothing runs from here.
+
 A text of the window is written in English and that text is its key in
 `catalog/texts/sk.json`; the `window` test group fails on a missing or unused one.
 
@@ -945,6 +969,7 @@ the load order:
 | `74-Language.ps1` | translating the window in place |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
 | `81-Frame.ps1` | title bar, sidebar, status bar and settings |
+| `81-Settings.ps1` | settings of installs, history and the log |
 | `82-Lists.ps1` | the lists of apps, tweaks and scripts |
 | `82-LocalIcons.ps1` | icons of installed programs, for apps without a catalog icon |
 | `83-Detail.ps1` | the app detail panel and its background queries |
@@ -955,6 +980,7 @@ the load order:
 | `88-Overview.ps1` | the Overview page: numbers, what needs attention, this PC, last runs |
 | `88-Presets.ps1` | the Presets page: cards, contents panel, the editor of own presets |
 | `89-Offline.ps1` | connection banner, the window without a catalog, saving the copy |
+| `89-Search.ps1` | search everywhere: index, results, the layer over the window |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -994,7 +1020,8 @@ The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `backups`, `release`, `offline`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
-`window-plan`, `window-run`, `window-history`, `presets`, `overview`)
+`window-plan`, `window-run`, `window-history`, `presets`, `overview`,
+`settings`, `search`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
