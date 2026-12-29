@@ -402,12 +402,20 @@ Check 'window-plan: offline blocks installs, a silent source does not' {
     $Ui.SourceResult.At = [DateTime]::UtcNow.AddMinutes(-6)
     Step-PlanCheck
     if ($mock.asks -ne 3) { throw 'the answer never gets old' }
+    # An answer from before the connection was lost says nothing about now.
+    & $answer '' $true
+    foreach ($online in $false, $true) {
+        $mock.online = $online
+        $Ui.PlanEnv.At = [DateTime]::UtcNow.AddSeconds(-6)
+        Step-PlanCheck
+    }
+    if ($mock.asks -ne 4 -or (Get-CheckText) -notmatch '2:Checking install sources') { throw "back online: $($mock.asks) $(Get-CheckText)" }
     # A plan without installs says nothing about sources and does not ask.
     $Ui.SourceResult = $null
     Set-GuiPlan
     Add-GuiSteps (New-ActionSteps 'script' (Get-ListRow 's2' 'scripts').Cb.Tag)
     Step-PlanCheck
-    if ($mock.asks -ne 3 -or (Get-CheckText) -ne '1:1 operation needs a restart; 2:412 GB free on drive C:; 2:Toolbox runs as administrator') { throw (Get-CheckText) }
+    if ($mock.asks -ne 4 -or (Get-CheckText) -ne '1:1 operation needs a restart; 2:412 GB free on drive C:; 2:Toolbox runs as administrator') { throw (Get-CheckText) }
     # Offline is seen again at the start, whatever the page says.
     Add-GuiSteps (New-ActionSteps 'install' (Get-ListRow 'gamma').Cb.Tag)
     $Ui.BoxRisk.IsChecked = $true
@@ -532,12 +540,21 @@ Check 'window-plan: a failed restore point offers another try, going on without 
     Invoke-Click $Ui.BtnPointRetry
     if ($mock.runs -ne 2 -or $mock.point -ne $true -or $mock.plan -ne 'script:restore-point install:gamma' -or $Ui.FailBox.Visibility -ne 'Collapsed') { throw 'retry' }
     & $fail 'x'
+    # "Try again" means the restore point, also after the box was cleared.
+    $Ui.PlanPoint = $false
+    Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys 'scripts:restore-point')
+    $Ui.PlanFail = 'x'
+    Invoke-Click $Ui.BtnPointRetry
+    if ($mock.runs -ne 3 -or $mock.point -ne $true) { throw 'retry without a restore point' }
+    & $fail 'x'
+    Add-GuiSteps (New-ActionSteps 'script' $point)
+    $Ui.PlanFail = 'x'
     Invoke-Click $Ui.BtnPointCancel
-    if ($mock.runs -ne 2 -or $Ui.FailBox.Visibility -ne 'Collapsed' -or $Ui.Plan.Count -ne 2 -or $Ui.PageTitle.Text -ne 'Change plan') { throw 'cancel' }
+    if ($mock.runs -ne 3 -or $Ui.FailBox.Visibility -ne 'Collapsed' -or $Ui.Plan.Count -ne 2 -or $Ui.PageTitle.Text -ne 'Change plan') { throw 'cancel' }
     Invoke-Click $Ui.BtnPlanRun
     & $fail 'x'
     Invoke-Click $Ui.BtnPointSkip
-    if ($mock.runs -ne 4 -or $mock.point -ne $false -or $mock.plan -ne 'install:gamma') { throw "without it: $($mock.plan)" }
+    if ($mock.runs -ne 5 -or $mock.point -ne $false -or $mock.plan -ne 'install:gamma') { throw "without it: $($mock.plan)" }
     Complete-FakeRun $true
     # Only the restore point planned: there is nothing to go on with.
     Add-GuiSteps (New-ActionSteps 'script' $point)

@@ -223,7 +223,8 @@ function Sync-PlanWithPc {
         }
         if ($done) { [void]$dropped.Add($step.Clone()) } else { [void]$keep.Add($step.Clone()) }
     }
-    @{ Plan = @($keep); Dropped = @($dropped) }
+    # What only a dropped install needed goes with it.
+    @{ Plan = @(if ($dropped.Count) { Remove-PlanOrphans @($keep) } else { $keep }); Dropped = @($dropped) }
 }
 
 function Get-PresetSteps {

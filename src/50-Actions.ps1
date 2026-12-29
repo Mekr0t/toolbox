@@ -3,10 +3,12 @@
 # =============================================================================
 
 function Invoke-InstallStep {
-    param([hashtable] $Step)
+    param([hashtable] $Step, [bool] $Reinstall)
     $type  = ('' + (Get-ItemProp $Step 'type' 'winget')).ToLower()
     $id    = Get-ItemProp $Step 'id'   ''
     $args  = Get-ItemProp $Step 'args' ''
+    # Without it both only look for an upgrade, find none and call that a success.
+    if ($Reinstall -and $type -in 'winget', 'choco') { $args = "$args --force".Trim() }
     switch ($type) {
         'winget'   { return Install-ViaWinget   -Id $id -ExtraArgs $args }
         'choco'    { return Install-ViaChoco    -Id $id -ExtraArgs $args }
@@ -45,7 +47,7 @@ function Invoke-Payload {
 }
 
 function Install-CatalogApp {
-    param([hashtable] $App)
+    param([hashtable] $App, [bool] $Reinstall)
     $name  = Get-ItemProp $App 'name' (Get-ItemProp $App 'id' '?')
     $steps = @(Get-ItemProp $App 'install' @())
     if (-not $steps) { Write-Log "$name has no install steps" 'err'; return $false }
@@ -53,7 +55,7 @@ function Install-CatalogApp {
     foreach ($step in $steps) {
         $type = Get-ItemProp $step 'type' 'winget'
         try {
-            if (Invoke-InstallStep $step) { Write-Log "$name installed (via $type)" 'ok'; return $true }
+            if (Invoke-InstallStep $step $Reinstall) { Write-Log "$name installed (via $type)" 'ok'; return $true }
             Write-Log "$name : $type failed, trying next source" 'warn'
         } catch {
             Write-Log "$name : $type errored - $($_.Exception.Message)" 'warn'

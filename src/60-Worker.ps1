@@ -296,7 +296,8 @@ $WorkerBody = {
                         foreach ($user in $users) { Write-Log "$($user.name) is installed and needs $label" 'warn' }
                     }
                     $ok = switch ($action.Kind) {
-                        'install'   { Install-CatalogApp    $action.Item }
+                        # Still here, so a reinstall was asked for.
+                        'install'   { Install-CatalogApp    $action.Item (-not $source -and $appId -and $found[$appId] -eq $true) }
                         'uninstall' { Uninstall-CatalogApp  $action.Item }
                         'update'    { Update-CatalogApp     $action.Item }
                         'tweak'     { Set-CatalogTweak      $action.Item }

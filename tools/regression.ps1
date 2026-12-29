@@ -34,6 +34,20 @@ Check 'missing WinGet package tries fallback, absent uninstall is OK' {
     (Install-CatalogApp $app) -and $probe.used -and (Uninstall-ViaWinget mock)
 }
 
+Check 'only a reinstall forces the package managers' {
+    function Initialize-Winget { $true }
+    function Initialize-Choco { $true }
+    function Get-WingetPath { 'winget' }
+    $asked = New-Object Collections.ArrayList
+    function Invoke-Cli { param($FilePath, $Arguments, $SuccessCodes) [void]$asked.Add("$FilePath $Arguments"); @{ Success = $false; ExitCode = 1; Output = '' } }
+    $app = @{ name = 'mock'; install = @(@{ type = 'winget'; id = 'mock'; args = '--scope machine' }, @{ type = 'choco'; id = 'mock' }) }
+    [void](Install-CatalogApp $app)
+    if ($asked.Count -ne 2 -or ($asked -join ' ') -match '--force') { throw ($asked -join ' / ') }
+    $asked.Clear()
+    [void](Install-CatalogApp $app $true)
+    $asked.Count -eq 2 -and $asked[0] -match '--scope machine --force$' -and $asked[1] -match ' --force$'
+}
+
 Check 'Appx partial failures reach the caller' {
     function Get-AppxPackage { @{Name='Test';PackageFullName='Mock.Test'} }
     function Remove-AppxPackage { throw 'access denied' }

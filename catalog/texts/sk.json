@@ -325,7 +325,7 @@
   "{0}, sorted ascending": "{0}, zoradené vzostupne",
   "{0}, sorted descending": "{0}, zoradené zostupne",
   "{0}: a script cannot be restored": "{0}: skript sa nedá vrátiť",
-  "{0}: added {1}, already in place {2}.": "{0}: pridané {1}, už na mieste {2}.",
+  "{0}: added {1}, already in place {2}.": "{0}: pridané {1}, už hotové {2}.",
   "{0}: an update cannot be restored": "{0}: aktualizácia sa nedá vrátiť",
   "{0}: app left as it is": "{0}: aplikácia ostáva tak",
   "{0}: app skipped, it is not certain that this run added it": "{0}: aplikácia preskočená, nie je isté, že ju pridalo toto spustenie",

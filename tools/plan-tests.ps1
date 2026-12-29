@@ -232,7 +232,14 @@ Check 'plan: a scan drops what is already so' {
     if ($r.Plan.Count -ne 3 -or $plan.Count -ne 6) { throw 'the plan that was given changed' }
     # Without an answer of winget a missing marker says nothing.
     $r = Sync-PlanWithPc -Plan @(Step-Of 'update' $c.a) -Apps $apps
-    $r.Plan.Count -eq 1 -and -not $r.Dropped.Count
+    if ($r.Plan.Count -ne 1 -or $r.Dropped.Count) { throw 'an update was dropped' }
+    # What was only added for a dropped install goes too.
+    $user = @{ id = 'user'; name = 'user'; requires = @('need') }
+    $apps = @($user, @{ id = 'need'; name = 'need'; installed = $false })
+    $plan = @(Add-PlanSteps -Plan @() -Steps (Step-Of 'install' $user) -Apps $apps)
+    $user.installed = $true
+    $r = Sync-PlanWithPc -Plan $plan -Apps $apps
+    $plan.Count -eq 2 -and -not $r.Plan.Count -and $r.Dropped.Count -eq 1
 }
 
 Check 'plan: the steps of a preset' {
@@ -280,7 +287,7 @@ $PointMocks = {
         if ($mock.fail) { throw "System Restore`r`nis turned off" }
         $true
     }
-    function Install-CatalogApp { param($App) [void]$ran.Add($App.id); $true }
+    function Install-CatalogApp { param($App, $Reinstall) [void]$ran.Add("$($App.id)$(if ($Reinstall) { '!' })"); $true }
 }
 
 Check 'plan: the restore point comes first and is noted in the history' {
@@ -365,7 +372,12 @@ Check 'plan: Reinstall on a step installs that app only' {
     function Get-DetectedState { param($Apps) , @($Apps | ForEach-Object { $true }) }
     $a, $b = $Toolbox.Manifest.apps
     $r = Invoke-Worker @((Step-Of 'install' $a), @{ Kind = 'install'; Item = $b; Reinstall = $true })
-    ($ran -join ' ') -eq 'b' -and $r.Log -match 'A is already installed, skipped' -and -not $Toolbox.Reinstall
+    if (($ran -join ' ') -ne 'b!' -or $r.Log -notmatch 'A is already installed, skipped' -or $Toolbox.Reinstall) { throw "$ran $($r.Log)" }
+    # Gone meanwhile: a plain install does it.
+    $ran.Clear()
+    function Get-DetectedState { param($Apps) , @($Apps | ForEach-Object { $false }) }
+    [void](Invoke-Worker @{ Kind = 'install'; Item = $b; Reinstall = $true })
+    ($ran -join ' ') -eq 'b'
 }
 
 Check 'plan: the runspace gets the restore point switch and reports it' {

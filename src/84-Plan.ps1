@@ -228,7 +228,9 @@ function Update-PlanEnvironment {
     if (-not $Force -and $old -and ([DateTime]::UtcNow - $old.At).TotalSeconds -lt $Seconds) { return }
     $Ui.PlanEnv = Get-PlanEnvironment -NoWinget
     $Ui.PlanEnv.At = [DateTime]::UtcNow
-    if (-not $old -or $old.Online -ne $Ui.PlanEnv.Online) { $true }
+    if ($old -and $old.Online -eq $Ui.PlanEnv.Online) { return }
+    $Ui.SourceResult = $null   # it was about another connection
+    $true
 }
 
 # --- are the install sources there -------------------------------------------
@@ -668,7 +670,8 @@ function Register-PlanEvents {
     $Ui.BtnPlanRun.Add_Click({     Start-PlanRun })
     # It takes the place of "Review plan": a double click there must not run anything.
     $Ui.BtnPlanRun.Add_PreviewMouseLeftButtonDown({ param($control, $e) if ($e.ClickCount -gt 1) { $e.Handled = $true } })
-    $Ui.BtnPointRetry.Add_Click({  Start-PlanRun })
+    # "Try again" is about the restore point, whatever the box says by now.
+    $Ui.BtnPointRetry.Add_Click({  $Ui.PlanPoint = $true; Start-PlanRun })
     $Ui.BtnPointSkip.Add_Click({   Start-PlanRun -NoPoint })
     $Ui.BtnPointCancel.Add_Click({ $Ui.PlanFail = $null; Update-PlanViews })
     $Ui.BtnAskKeep.Add_Click({     Close-PlanAsk })
