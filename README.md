@@ -818,6 +818,7 @@ the load order:
 | `58-Lists.ps1` | import and export of own lists |
 | `59-Plan.ps1` | the change plan: steps, requirements, conflicts, presets |
 | `60-Worker.ps1` | the background runspace |
+| `62-Backups.ps1` | what can be gone back to: tweak backups, restore points, saved files |
 | `65-Updates.ps1` | the window's background update query |
 | `69-Icons.ps1` | icon and logo path data |
 | `70-Styles.ps1` | control templates |
@@ -867,7 +868,7 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
-`history`, `history-front`, `release`, `apps`, `apps-front`, `apps-headless`,
+`history`, `history-front`, `backups`, `release`, `apps`, `apps-front`, `apps-headless`,
 `apps-lists`, `plan`, `texts`, `window`, `window-lists`, `window-plan`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.

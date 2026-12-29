@@ -89,6 +89,7 @@ function Convert-StatusText {
         '^Nothing left to restore$'                { Get-Text 'Nothing left to restore' }
         '^Only apps are left to restore$'          { Get-Text 'Only apps are left to restore' }
         '^Another Toolbox operation is running$'   { Get-Text 'Another Toolbox operation is running' }
+        '^This history entry was deleted$'         { Get-Text 'This history entry was deleted' }
         '^The update check did not stop$'          { Get-Text 'The update check did not stop' }
         '^Waiting for the update check to stop$'   { Get-Text 'Waiting for the update check to stop' }
         '^Creating a restore point$'               { Get-Text 'Creating a restore point' }
