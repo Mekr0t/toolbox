@@ -4,7 +4,7 @@
 # $Ui.Plan holds the steps (59-Plan.ps1) and $Ui.PlanSteps the same by key. Only
 # Set-GuiPlan changes them. $Ui.PlanPoint is the choice about the restore point
 # for this plan ($null: as in the settings), $Ui.PlanAgreed the accepted risk,
-# $Ui.PlanAsk an open question, $Ui.PlanFail why there is no restore point.
+# $Ui.PlanAsk an open question (also the one of the Backups page), $Ui.PlanFail why there is no restore point.
 
 $SourceUrl = 'https://cdn.winget.microsoft.com/cache/source.msix'
 $SourceMinutes = 5
@@ -73,6 +73,7 @@ function Close-PlanAsk {
     param([switch] $Remove)
     $ask = $Ui.PlanAsk
     if (-not $ask) { return }
+    if ($Remove -and $ask.Kind -eq 'delete') { Remove-BackupEntry $ask; return }
     if ($Remove) { Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys (@($ask.Key) + @($ask.Users | ForEach-Object { Get-PlanKey $_ }))) }
     else { $Ui.PlanAsk = $null; Update-PlanAsk }
     # Back to where the question came from, if that is still there.
@@ -126,6 +127,7 @@ function Update-PlanViews {
     Update-Detail
     Update-PlanAsk
     Update-PlanBar
+    Set-RecordLocks
     if ($Ui.Page -eq 'plan') { Update-PlanPage; Update-PageHeader }
 }
 
@@ -382,20 +384,9 @@ function Update-PlanCheck {
         if ($check.Buttons) {
             $wrap = New-Object Windows.Controls.WrapPanel
             foreach ($entry in $check.Buttons) {
-                $button = New-Object Windows.Controls.Button
-                $button.SetResourceReference([Windows.FrameworkElement]::StyleProperty, $(if ($entry[3]) { 'BtnPrimary' } else { 'Btn' }))
-                $colour = if ($entry[3]) { 'OnBtn' } else { 'Fg' }
-                $content = New-Object Windows.Controls.DockPanel
-                $glyph = New-Glyph $entry[1] $colour 14
-                $glyph.Margin = '0,0,8,0'
-                [void]$content.Children.Add($glyph)
-                [void]$content.Children.Add((New-Text $entry[0] 13 $colour))
-                $button.Content = $content
-                $button.FontWeight = 'SemiBold'
+                $button = New-GlyphButton $entry[0] $entry[1] "$i|$($entry[2])" -Primary:([bool]$entry[3])
                 $button.Margin = '0,8,8,0'
-                $button.Tag = "$i|$($entry[2])"
                 $button.IsEnabled = -not $Ui.Running
-                [Windows.Automation.AutomationProperties]::SetName($button, $entry[0])
                 [void]$wrap.Children.Add($button)
             }
             [void]$stack.Children.Add($wrap)
@@ -568,6 +559,11 @@ function Update-PlanAsk {
     $ask = $Ui.PlanAsk
     $Ui.AskBox.Visibility = if ($ask) { 'Visible' } else { 'Collapsed' }
     if (-not $ask) { return }
+    if ($ask.Kind -eq 'delete') {
+        $Ui.PlanAskText.Text = Get-DeleteText $ask
+        $Ui.BtnAskDrop.Content = Get-Text 'Delete'
+        return
+    }
     $users = Get-ShortList (Get-StepNames $ask.Users)
     $Ui.PlanAskText.Text = Get-Text '{1} cannot be installed without {0}.' (Get-EntryName $Ui.PlanSteps[$ask.Key].Item) $users
     $Ui.BtnAskDrop.Content = Get-Text 'Also remove {0}' $users
@@ -616,7 +612,7 @@ function Start-PlanRun {
     if (-not $steps) { return }
     $Ui.PlanFail = $null
     $Ui.PlanNote = $null
-    $Ui.PlanRun = @{ Last = $(if ($Ui.HistoryList.Items.Count) { $Ui.HistoryList.Items[0].Tag }) }
+    $Ui.PlanRun = $true
     Start-GuiPlan -Parameters @{ Plan = $steps; RestorePoint = [bool](-not $NoPoint -and (Test-PlanPoint)) }
     if (-not $Ui.Running) { $Ui.PlanRun = $null }
 }
@@ -634,9 +630,7 @@ function Complete-PlanRun {
         if ($apps) { Clear-UpdateMarkers $apps }
         if (-not $page) { return }
         Show-Page 'history'
-        if (-not $Ui.HistoryList.Items.Count) { return }
-        $newest = $Ui.HistoryList.Items[0]
-        if ($newest.Tag -ne $run.Last -and $newest.IsEnabled) { $newest.IsSelected = $true; $Ui.HistoryList.ScrollIntoView($newest) }
+        if ($Sync.OperationId) { Open-HistoryRow $Sync.OperationId }
         return
     }
     # Nothing was changed: the plan stays.

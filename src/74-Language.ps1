@@ -70,7 +70,7 @@ function Set-WindowLanguage {
     Update-WindowState
     Update-CatalogStatus
     Update-PlanViews
-    if ($Ui.HistoryList.Items.Count) { Update-HistoryList }
+    Update-RecordPages
     if ($Ui.StatusText) { $Ui.StatusText.Text = Convert-StatusText $Ui.Status }
 }
 

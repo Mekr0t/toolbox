@@ -412,11 +412,16 @@ function Get-TweakStateWord {
     # are names, such as "Ultimate Performance" or the page "Home".
     param([hashtable] $Item)
     $state = Get-TweakStateName ([string]$Item['id'])
-    switch ($state) {
-        'checking' { Get-Text 'Checking' }
-        'unknown'  { Get-Text 'Unknown' }
-        'partly'   { Get-Text 'Partly set' }
-        default    { Get-TweakStateText $Item $state }
+    if ($state -eq 'checking') { Get-Text 'Checking' } else { Get-StateWord $Item $state }
+}
+
+function Get-StateWord {
+    # The same for a state of any time, such as one from the history.
+    param([hashtable] $Item, [string] $State)
+    switch ($State) {
+        'unknown' { Get-Text 'Unknown' }
+        'partly'  { Get-Text 'Partly set' }
+        default   { Get-TweakStateText $Item $State }
     }
 }
 

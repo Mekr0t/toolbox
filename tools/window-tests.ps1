@@ -36,8 +36,8 @@ function Read-SavedSettings {
 Check 'window: the sidebar shows the right page and marks it' {
     $Toolbox = New-ShownWindow
     $window = New-TestWindow
-    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings', 'Updates'
-    foreach ($index in 4, 2, 0, 5, 3, 1) {
+    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings', 'Updates', 'Change plan', 'Backups'
+    foreach ($index in 4, 2, 0, 5, 7, 3, 1) {
         $Ui[(Get-NavName $PageNames[$index])].IsChecked = $true
         $marked = @($PageNames | Where-Object { $Ui[(Get-NavName $_)].IsChecked })
         if ($Ui.Tabs.SelectedIndex -ne $index -or $marked.Count -ne 1) { throw "nav $index : $($Ui.Tabs.SelectedIndex) $marked" }
@@ -108,9 +108,10 @@ Check 'window: English and Slovak switch live and keep ticks and selection' {
     $op = New-Operation -Kind 'run' -Title 'Install 1 app' -Plan @(Step-Of 'install' $git)
     $op.status = 'done'; $op.actions[0].status = 'ok'; $op.actions[0].installedBefore = $false; $op.actions[0].installedAfter = $true
     Save-Operation $op
-    Update-HistoryList
-    $Ui.HistoryList.Items[0].IsSelected = $true
-    $Ui.HistoryList.Items[0].Content.Children[2].IsExpanded = $true
+    Open-HistoryRow $op.id
+    Show-LoadedPage 'history'
+    Show-Page 'apps'
+    $entry = $Ui.HistoryRows[$op.id]
     $row = @($Rows['apps'] | Where-Object { $_.Cb.Tag.id -eq 'git' })[0]
     $row.Cb.IsChecked = $true
     $git.installed = $true; $git.installedVersion = '2.5'
@@ -121,8 +122,8 @@ Check 'window: English and Slovak switch live and keep ticks and selection' {
     $read = {
         @($Ui.NavTweaksText.Text, $Ui.BtnUninstall.Content, $Ui.BtnLists.Content, $Ui.ChipInstalled.Content,
           $Ui.AppsCount.Text, $Ui.PageTitle.Text, $row.Desc.Text, $row.State.Text, $heading.Text,
-          $Ui.HistoryList.Items[0].Content.Children[2].Header, $Ui.StatusText.Text, $Ui.SetTheme.Items[1].Content,
-          (Get-RestoreSummary (Read-Operation $op.id)).Text, [Windows.Automation.AutomationProperties]::GetName($Ui.SetCompact))
+          $entry.Title.Text, $Ui.StatusText.Text, $Ui.SetTheme.Items[1].Content,
+          $entry.Text.Text, $entry.Detail.Children[0].Children[0].Children[1].Text, [Windows.Automation.AutomationProperties]::GetName($Ui.SetCompact))
     }
     $english = & $read
     Select-Item $Ui.SetLanguage 'sk'
@@ -131,20 +132,11 @@ Check 'window: English and Slovak switch live and keep ticks and selection' {
         if ($slovak[$i] -ceq $english[$i]) { throw "text $i stayed: $($english[$i])" }
     }
     if ($slovak[6] -ne 'Sprava verzii' -or (Read-SavedSettings).language -ne 'sk') { throw 'catalog text or setting' }
-    if (-not $row.Cb.IsChecked -or $Ui.HistoryList.SelectedItem.Tag -ne $op.id -or
-        -not $Ui.HistoryList.Items[0].Content.Children[2].IsExpanded) { throw 'tick, selection or history lost' }
+    if (-not $row.Cb.IsChecked -or
+        $Ui.HistoryRows[$op.id] -ne $entry -or -not $entry.Toggle.IsChecked) { throw 'tick or open row lost' }
     if ((Get-LogText) -notmatch 'Preset selected\.') { throw 'the log changed' }
     Select-Item $Ui.SetLanguage 'en'
     $again = & $read
-    # The restore box names things in one language only, also what it leaves out.
-    $tweak = @($Toolbox.Manifest.tweaks | Where-Object { $_.id -eq 'show-file-extensions' })[0]
-    $mixed = New-Operation -Kind 'run' -Title 'Apply 1 tweak, Update 1 app' -Plan @((Step-Of 'tweak' $tweak), (Step-Of 'tweak' $tweak))
-    $mixed.actions[0].status = $mixed.actions[1].status = 'ok'; $mixed.actions[0].backupRecorded = $true
-    Set-TextLanguage 'sk'
-    $box = (Get-RestoreSummary $mixed).Text
-    $slovakName = Get-ItemText $tweak 'name'
-    Set-TextLanguage 'en'
-    if ($box -match 'Apply|Update|Show file extensions|changed nothing' -or [regex]::Matches($box, [regex]::Escape($slovakName)).Count -ne 2) { throw "restore box: $box" }
     ($again -join '|') -ceq ($english -join '|') -and $row.Cb.IsChecked
 }
 
@@ -389,7 +381,7 @@ Check 'window: screen readers reach the content of every page' {
     $window = New-TestWindow
     $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
     $page = 0
-    foreach ($wanted in 'BtnInstall', 'ChipTweakAll', 'ScriptsCount', 'BtnRestore', 'SetLanguage', 'BtnUpdateAll') {
+    foreach ($wanted in 'BtnInstall', 'ChipTweakAll', 'ScriptsCount', 'BtnHistoryApps', 'SetLanguage', 'BtnUpdateAll') {
         $Ui.Tabs.SelectedIndex = $page++
         Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
         $ids = @(Find-AutomationIds $peer)
@@ -478,10 +470,8 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
     $older = New-Operation -Kind 'run' -Title 'Apply 2 tweaks, Run 1 script' -Plan @((Step-Of 'tweak' @{ id = 'dark-mode'; name = 'Dark mode' }))
     $older.status = 'done'; $older.actions[0].status = 'ok'; $older.actions[0].restored = $true
     Save-Operation $older
-    Update-HistoryList
-    $Ui.HistoryList.Items[0].IsSelected = $true
-    $Ui.HistoryList.Items[0].Content.Children[2].IsExpanded = $true
-    Update-RetryButton
+    Open-HistoryRow $op.id
+    Show-LoadedPage 'history'
 
     $shots = if ($env:TOOLBOX_TEST_SHOTS) { $env:TOOLBOX_TEST_SHOTS } else { $Toolbox.DataDir }
     New-Item -ItemType Directory -Path $shots -Force | Out-Null

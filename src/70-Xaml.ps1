@@ -114,6 +114,12 @@ $XamlFrame = @'
                 <TextBlock x:Name="NavHistoryText" Text="History" VerticalAlignment="Center"/>
               </StackPanel>
             </RadioButton>
+            <RadioButton x:Name="NavBackups" Style="{StaticResource Nav}" AutomationProperties.Name="Backups">
+              <StackPanel Orientation="Horizontal">
+                <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@archive@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
+                <TextBlock x:Name="NavBackupsText" Text="Backups" VerticalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
             <Rectangle Height="1" Margin="6,6,6,8" Fill="{DynamicResource Line}"/>
             <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" AutomationProperties.Name="Settings">
               <StackPanel Orientation="Horizontal">
@@ -155,6 +161,11 @@ $XamlFrame = @'
               <TextBlock x:Name="SearchHint" Text="Search this list (Ctrl+F)" FontSize="13" Foreground="{DynamicResource Muted}"
                          Margin="34,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
+            <StackPanel x:Name="BackupHead" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom" Visibility="Collapsed">
+              <Button x:Name="BtnAddPoint" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
+              <Button x:Name="BtnAddDrivers" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
+              <Button x:Name="BtnAddList" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold" Margin="0"/>
+            </StackPanel>
             <StackPanel>
               <TextBlock x:Name="PageTitle" FontSize="26" FontWeight="SemiBold"/>
               <TextBlock x:Name="PageSub" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
@@ -297,21 +308,33 @@ $XamlPages = @'
             </TabItem>
 
             <TabItem x:Uid="fixed" Header="history" Focusable="False" AutomationProperties.Name="History">
-              <DockPanel>
-                <Border DockPanel.Dock="Bottom" Padding="28,10,20,4" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-                  <WrapPanel>
-                    <Button x:Name="BtnRestore"        Content="Restore selected" Style="{StaticResource BtnPrimary}" Margin="0,0,8,6"/>
-                    <Button x:Name="BtnRetry"          Content="Retry failed"     Style="{StaticResource Btn}" Margin="0,0,8,6" IsEnabled="False"/>
-                    <Button x:Name="BtnHistoryRefresh" Content="Refresh"          Style="{StaticResource Btn}" Margin="0,0,8,6"/>
-                  </WrapPanel>
-                </Border>
-                <Grid Margin="28,0,16,0">
-                  <ListBox x:Name="HistoryList" Padding="0" HorizontalContentAlignment="Stretch" SelectionMode="Single"
-                           ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"/>
-                  <TextBlock x:Name="HistoryEmpty" Text="No operations recorded yet." Visibility="Collapsed"
-                             Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
-                </Grid>
-              </DockPanel>
+              <Grid>
+                <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                              FocusVisualStyle="{x:Null}">
+                  <StackPanel Margin="28,0,16,16">
+                    <Border x:Name="HistoryCard" Style="{StaticResource CardBox}" Margin="0,0,0,14" Visibility="Collapsed">
+                      <StackPanel x:Name="HistoryList"/>
+                    </Border>
+                    <TextBlock x:Name="HistoryNote" x:Uid="fixed" Foreground="{DynamicResource Muted}" Margin="0,0,0,14"/>
+                    <Button x:Name="BtnHistoryOlder" Content="Show older" Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                            Visibility="Collapsed"/>
+                  </StackPanel>
+                </ScrollViewer>
+                <StackPanel x:Name="HistoryEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="28,0,28,60"
+                            Visibility="Collapsed">
+                  <Viewbox Width="44" Height="44"><Canvas Width="20" Height="20"><Path Data="@history@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+                  <TextBlock Text="You have not run anything yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6"/>
+                  <TextBlock Text="After the first plan you will find here what changed, what failed and what can be undone." MaxWidth="460"
+                             TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                  <Button x:Name="BtnHistoryApps" Style="{StaticResource BtnPrimary}" Margin="0,20,0,0" HorizontalAlignment="Center"
+                          AutomationProperties.Name="Browse apps">
+                    <StackPanel Orientation="Horizontal">
+                      <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@apps@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
+                      <TextBlock Text="Browse apps" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </Grid>
             </TabItem>
 
             <TabItem x:Uid="fixed" Header="settings" Focusable="False" AutomationProperties.Name="Settings">
@@ -525,6 +548,59 @@ $XamlPages = @'
                   </StackPanel>
                 </Grid>
               </DockPanel>
+            </TabItem>
+            <TabItem x:Uid="fixed" Header="backups" Focusable="False" AutomationProperties.Name="Backups">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ScrollViewer x:Name="BackupScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                              FocusVisualStyle="{x:Null}">
+                  <StackPanel Margin="28,0,16,0">
+                    <Border x:Name="BackupErrorBox" Style="{StaticResource CardBox}" BorderBrush="{DynamicResource Amber}" Padding="18,12"
+                            Visibility="Collapsed">
+                      <DockPanel>
+                        <Viewbox DockPanel.Dock="Left" Width="20" Height="20" Margin="0,0,14,0" VerticalAlignment="Top">
+                          <Canvas Width="20" Height="20"><Path Data="@warning@" Fill="{DynamicResource Amber}"/></Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="BackupErrorText" x:Uid="fixed" TextWrapping="Wrap"/>
+                      </DockPanel>
+                    </Border>
+                    <TextBlock Text="State of tweaks" Style="{StaticResource GroupTitle}" Margin="0"/>
+                    <TextBlock Text="Toolbox saves it before every change." Style="{StaticResource RowSub}" Margin="0,2,0,8"/>
+                    <Border Style="{StaticResource CardBox}" Margin="0,0,0,8"><StackPanel x:Name="BackupTweaks"/></Border>
+                    <Button x:Name="BtnBackupOlder" Content="Show older" Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                            Margin="0,4,0,8" Visibility="Collapsed"/>
+                    <DockPanel Margin="0,10,0,8">
+                      <Button x:Name="BtnSystemRestore" DockPanel.Dock="Right" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="16,0,0,0"
+                              VerticalAlignment="Center" AutomationProperties.Name="Open System Restore of Windows" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@arrow-undo@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                          <TextBlock Text="Open System Restore" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <StackPanel>
+                        <TextBlock Text="Windows restore points" Style="{StaticResource GroupTitle}" Margin="0"/>
+                        <TextBlock Text="They bring back the whole system, not only the changes of Toolbox. Windows does it and restarts the PC."
+                                   Style="{StaticResource RowSub}" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <Border Style="{StaticResource CardBox}" Margin="0,0,0,18"><StackPanel x:Name="BackupPoints"/></Border>
+                    <TextBlock Text="Saved files" Style="{StaticResource GroupTitle}" Margin="0"/>
+                    <TextBlock Text="Copy them off this PC before you reinstall Windows." Style="{StaticResource RowSub}" Margin="0,2,0,8"/>
+                    <Border Style="{StaticResource CardBox}"><StackPanel x:Name="BackupFiles"/></Border>
+                  </StackPanel>
+                </ScrollViewer>
+                <Border x:Name="BackupPane" Grid.Column="1" Width="330" HorizontalAlignment="Right" Visibility="Collapsed"
+                        Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1,1,0,0">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="22,14,16,14">
+                      <Button x:Name="BtnBackupRestore" x:Uid="fixed" Style="{StaticResource BtnPrimary}" Height="38" Margin="0"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                      <StackPanel x:Name="BackupPanel" Margin="22,20,16,16"/>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </Grid>
             </TabItem>
           </TabControl>
 '@

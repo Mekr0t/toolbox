@@ -578,6 +578,21 @@ function Wait-For {
     }
 }
 
+function Wait-Records {
+    # The heartbeat of the History and Backups pages, until everything is there.
+    param([int] $Seconds = 60)
+    Wait-For { Step-RecordQuery; Step-FileQuery; Clear-StoppedQueries; -not ($Ui.RecordQuery -or $Ui.RecordsDue -or $Ui.FileQuery -or $Ui.FileJobs.Count) } $Seconds
+}
+
+function Show-LoadedPage {
+    param([string] $Name)
+    Update-HistoryList
+    $Ui.FilesDue = $false   # the profile of this PC is no test data
+    Show-Page $Name
+    $Ui.FilesDue = $false
+    Wait-Records
+}
+
 Check 'apps: the update query marks apps, and a failure is one dim line' {
     $Toolbox = New-AppSandbox (New-TestApp 'a'), (New-TestApp 'b')
     $window = New-TestWindow
@@ -803,12 +818,10 @@ Check 'apps: window buttons select updates, import, export and offer retry' {
     $ok.status = 'done'; $ok.actions[0].status = 'ok'; Save-Operation $ok
     $bad = New-Operation -Kind 'run' -Title 'Broken' -Plan @(Step-Of 'install' $b)
     $bad.status = 'failed'; $bad.actions[0].status = 'failed'; Save-Operation $bad
-    Update-HistoryList
-    if ($Ui.BtnRetry.IsEnabled) { throw 'enabled without a selection' }
-    foreach ($row in $Ui.HistoryList.Items) {
-        $Ui.HistoryList.SelectedItem = $row
-        Update-RetryButton
-        if ($Ui.BtnRetry.IsEnabled -ne ($row.Tag -eq $bad.id)) { throw "retry button for $($row.Tag)" }
+    Show-LoadedPage 'history'
+    foreach ($id in $ok.id, $bad.id) {
+        $retry = @($Ui.HistoryRows[$id].Actions.Children | Where-Object { $_.Tag -eq "retry|$id" }).Count
+        if ($retry -ne [int]($id -eq $bad.id)) { throw "retry button for $id" }
     }
     $true
 }
@@ -831,10 +844,8 @@ Check 'apps: window renders at both sizes' {
     $op.actions[1].status = 'skipped'; $op.actions[1].reason = 'installed'
     $op.actions[2].status = 'failed'
     Save-Operation $op
-    Update-HistoryList
-    $Ui.HistoryList.Items[0].IsSelected = $true
-    $Ui.HistoryList.Items[0].Content.Children[2].IsExpanded = $true
-    Update-RetryButton
+    Open-HistoryRow $op.id
+    Show-LoadedPage 'history'
 
     $shots = if ($env:TOOLBOX_TEST_SHOTS) { $env:TOOLBOX_TEST_SHOTS } else { $Toolbox.DataDir }
     foreach ($size in @(960, 640), @(1280, 800)) {

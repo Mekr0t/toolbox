@@ -25,7 +25,7 @@ $PreviewQueryFunctions = 'ConvertTo-Hashtable', 'Get-ItemProp', 'Write-Log', 'Se
     'Test-StateEqual', 'Get-EntryVerdict', 'Get-BackupVerdict', 'Get-CurrentSid', 'Test-OtherUserAction', 'Test-PayloadPath',
     'Assert-RevertRecord', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Test-ActionRetryable', 'Get-RetryActions',
     'Get-PlanAppIndex', 'Test-PlanAppPresent', 'Get-TweakPreview', 'Get-AppPreviewState', 'Get-RestorePreview', 'Get-HistorySummary',
-    'Get-TweakBackupList'
+    'Get-OperationStart', 'Get-TweakBackupList'
 
 function Get-ShownText {
     # Without control and direction characters, which could disguise a name.
@@ -36,18 +36,24 @@ function Get-ShownText {
 
 # --- tweaks ------------------------------------------------------------------
 
+function Get-OperationStart {
+    # -> the local time, or nothing.
+    param([hashtable] $Operation)
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        if ($Operation.started) { [DateTime]::Parse($Operation.started, $culture, 'RoundtripKind').ToLocalTime() }
+        else { [DateTime]::ParseExact(([string]$Operation.id).Substring(0, 15), 'yyyyMMdd-HHmmss', $culture) }
+    } catch { }
+}
+
 function Get-TweakBackupList {
     <#  -> @{ Id; Title; Kind; Started; Tweaks; State }, newest first. Kind is
         'run' or 'restore', State 'restorable', 'restored', 'none' or
         'unreadable'. Judged from the record alone; Get-RestorePreview compares
         it with the PC. #>
-    foreach ($op in @(Get-OperationList)) {
-        $entry = @{ Id = [string]$op.id; Title = ''; Kind = ''; Started = $null; Tweaks = 0; State = 'unreadable' }
-        $culture = [Globalization.CultureInfo]::InvariantCulture
-        try {
-            $entry.Started = if ($op.started) { [DateTime]::Parse($op.started, $culture, 'RoundtripKind').ToLocalTime() }
-                             else { [DateTime]::ParseExact($entry.Id.Substring(0, 15), 'yyyyMMdd-HHmmss', $culture) }
-        } catch { }
+    param([object[]] $Operations = @(Get-OperationList))
+    foreach ($op in $Operations) {
+        $entry = @{ Id = [string]$op.id; Title = ''; Kind = ''; Started = Get-OperationStart $op; Tweaks = 0; State = 'unreadable' }
         if (-not $op.unreadable) {
             $tweaks = @($op.actions | Where-Object { $_.kind -in 'tweak', 'untweak', 'revert' })
             if (-not $tweaks.Count) { continue }

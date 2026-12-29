@@ -38,14 +38,15 @@ function Get-Text {
 }
 
 function Get-PluralText {
-    # The table holds "app|apps": [one, two to four, five and more].
+    # The table holds "app|apps": [one, two to four, five and more]. The count
+    # goes in front, or where a text has its {0}.
     param([int] $Count, [string] $One, [string] $Many)
     $forms = @($TextState.Table["$One|$Many"])
     $word = if ($forms.Count -ne 3) { if ($Count -eq 1) { $One } else { $Many } }
             elseif ($Count -eq 1) { $forms[0] }
             elseif ($Count -ge 2 -and $Count -le 4) { $forms[1] }
             else { $forms[2] }
-    "$Count $word"
+    if ("$One$Many".Contains('{0}')) { $word -f $Count } else { "$Count $word" }
 }
 
 function Get-ItemText {

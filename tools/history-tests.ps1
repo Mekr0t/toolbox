@@ -691,40 +691,6 @@ Check 'history: the data folder ACL lets users read only' {
     -not ($rules | Where-Object { $_.InheritanceFlags -ne 'ContainerInherit, ObjectInherit' })
 }
 
-Check 'history: the tab renders and the confirmation offers the right buttons' {
-    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
-    $Toolbox = New-Sandbox
-    $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$Xaml)))
-    $Ui = @{ HistoryList = $window.FindName('HistoryList'); HistoryEmpty = $window.FindName('HistoryEmpty') }
-    Update-HistoryList
-    if ($Ui.HistoryEmpty.Visibility -ne 'Visible') { throw 'no empty hint' }
-
-    $apps = New-Operation -Kind 'run' -Title 'Install 1 app' -Plan @(Step-Of 'install' @{ id = 'a'; name = 'A'; install = @(@{ type = 'winget' }) })
-    $apps.status = 'done'
-    $apps.actions[0].status = 'ok'; $apps.actions[0].installedBefore = $false; $apps.actions[0].installedAfter = $true
-    Save-Operation $apps
-    $tweaks = New-Operation -Kind 'run' -Title 'Apply 2 tweaks' -Plan @((Step-Of 'tweak' @{ id = 'x'; name = 'X' }), (Step-Of 'tweak' @{ id = 'y'; name = 'Y' }))
-    $tweaks.started = [DateTime]::UtcNow.AddMinutes(1).ToString('o')
-    $tweaks.status = 'failed'
-    $tweaks.actions[0].status = 'ok'; $tweaks.actions[0].restored = $true; $tweaks.actions[1].status = 'failed'
-    $tweaks.actions[1].backupRecorded = $true
-    Save-Operation $tweaks
-    Set-Content -LiteralPath (Join-Path $Toolbox.HistoryDir '20200101-000000-aaaa.json') -Value 'junk'
-
-    Update-HistoryList
-    $items = @($Ui.HistoryList.Items)
-    $one = Get-RestoreSummary (Read-Operation $tweaks.id)
-    $two = Get-RestoreSummary (Read-Operation $apps.id)
-    # Enter must not mean "and uninstall the apps".
-    if ($two.Default -ne 'No' -or $one.Default -ne 'OK') { throw "defaults: $($one.Default), $($two.Default)" }
-    $show = (Get-Command Start-HistoryRestore).Definition
-    if ($show -notmatch '(?s)MessageBox\]::Show\(.*?\$summary\.Default\)') { throw 'the box ignores the default' }
-    $items.Count -eq 3 -and $items[0].Tag -eq $tweaks.id -and -not $items[2].IsEnabled -and
-    (Get-RestoreState (Read-Operation $tweaks.id)) -eq 'partly restored' -and
-    $one.Buttons -eq 'OKCancel' -and $one.Text -match 'Restore settings: Y' -and $one.Text -notmatch 'settings: X' -and
-    $two.Buttons -eq 'YesNoCancel' -and $two.Text -match 'Uninstall app: A' -and $Ui.HistoryEmpty.Visibility -eq 'Collapsed'
-}
-
 Check 'history: headless listing, dry-run restore and bad input' {
     # The built script derives its data folder from %ProgramData%.
     $saved = $env:ProgramData
