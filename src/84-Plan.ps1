@@ -4,7 +4,7 @@
 # $Ui.Plan holds the steps (59-Plan.ps1) and $Ui.PlanSteps the same by key. Only
 # Set-GuiPlan changes them. $Ui.PlanPoint is the choice about the restore point
 # for this plan ($null: as in the settings), $Ui.PlanAgreed the accepted risk,
-# $Ui.PlanAsk an open question (also those of the Backups and Presets pages), $Ui.PlanFail why there is no restore point.
+# $Ui.PlanAsk an open question (also those of other pages), $Ui.PlanFail why there is no restore point.
 
 $SourceUrl = 'https://cdn.winget.microsoft.com/cache/source.msix'
 $SourceMinutes = 5
@@ -54,7 +54,7 @@ function Set-GuiPlan {
 
 function Add-GuiSteps {
     param([object[]] $Steps, [hashtable] $Note)
-    Set-GuiPlan -Plan @(Add-PlanSteps -Plan $Ui.Plan -Steps $Steps -Apps $Toolbox.Manifest.apps) -Note $Note
+    Set-GuiPlan -Plan @(Add-PlanSteps -Plan $Ui.Plan -Steps $Steps -Apps $Toolbox.Manifest.apps -NoNeeds:($Settings['addNeeds'] -eq $false)) -Note $Note
 }
 
 function Request-PlanRemoval {
@@ -74,6 +74,7 @@ function Close-PlanAsk {
     $ask = $Ui.PlanAsk
     if (-not $ask) { return }
     if ($Remove -and $ask.Kind -eq 'delete') { Remove-BackupEntry $ask; return }
+    if ($Remove -and $ask.Kind -eq 'keep') { Complete-KeepAsk $ask; return }
     if ($Remove -and $ask.Kind -like 'preset-*') { Complete-PresetAsk $ask; return }
     if ($Remove) { Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys (@($ask.Key) + @($ask.Users | ForEach-Object { Get-PlanKey $_ }))) }
     else { $Ui.PlanAsk = $null; Update-PlanAsk }
@@ -130,6 +131,7 @@ function Update-PlanViews {
     Update-PlanBar
     Set-RecordLocks
     Update-PresetPages
+    Update-Search
     if ($Ui.Page -eq 'plan') { Update-PlanPage; Update-PageHeader }
 }
 
@@ -245,7 +247,7 @@ function Start-SourceCheck {
     # runspace of its own; the window stays free.
     if ($Ui.SourceCheck) { return }
     $body = @'
-$found = @{ Winget = $null; Error = '' }
+$found = @{ Winget = $null; Choco = [bool](Get-Command choco -CommandType Application -ErrorAction SilentlyContinue); Error = '' }
 try { $found.Winget = [bool](Get-WingetPath) } catch { }
 try {
     $request = [Net.WebRequest]::Create($Url)
@@ -364,8 +366,15 @@ function Get-PlanChecks {
                 New-PlanCheck 1 (Get-Text 'Install sources do not answer') (Get-Text 'The plan can start anyway.') `
                     @(, @((Get-Text 'Try again'), 'arrow-clockwise', 'sources', $false))
             } else { New-PlanCheck 2 (Get-Text 'Install sources are available') }
-            if ($source -and $source.Winget -eq $false -and @($online | Where-Object { Get-AppWingetId $_.Item }).Count) {
+            # What each of them is tried with first. Updates know only winget.
+            $first = @($online | ForEach-Object {
+                if ($_.Kind -eq 'update') { 'winget' } else { [string](Get-ItemProp @(Get-InstallSteps $_.Item $Settings['manager'])[0] 'type' 'winget') }
+            })
+            if ($source -and $source.Winget -eq $false -and $first -contains 'winget') {
                 New-PlanCheck 1 (Get-Text 'winget is missing, Toolbox installs it first')
+            }
+            if ($source -and $source.Choco -eq $false -and $first -contains 'choco') {
+                New-PlanCheck 1 (Get-Text 'Chocolatey is missing, Toolbox installs it first')
             }
         }
 
@@ -395,7 +404,7 @@ function Invoke-PlanCheck {
     switch ($choice) {
         'sources' { $Ui.SourceResult = $null; Start-SourceCheck; Update-PlanCheck }
         'remove'  { Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys @($check.Data | ForEach-Object { Get-PlanKey $_ })) }
-        default   { Set-GuiPlan -Plan @(Resolve-PlanConflict -Plan $Ui.Plan -Conflict $check.Data -Choice $choice -Apps $Toolbox.Manifest.apps) }
+        default   { Set-GuiPlan -Plan @(Resolve-PlanConflict -Plan $Ui.Plan -Conflict $check.Data -Choice $choice -Apps $Toolbox.Manifest.apps -NoNeeds:($Settings['addNeeds'] -eq $false)) }
     }
 }
 
@@ -596,6 +605,7 @@ function Update-PlanAsk {
     if (-not $ask) { return }
     $Ui.BtnAskKeep.Content = Get-Text 'Keep'
     if ($ask.Kind -like 'preset-*') { Set-PresetAsk $ask; return }
+    if ($ask.Kind -eq 'keep') { Set-KeepAsk $ask; return }
     if ($ask.Kind -eq 'delete') {
         $Ui.PlanAskText.Text = Get-DeleteText $ask
         $Ui.BtnAskDrop.Content = Get-Text 'Delete'

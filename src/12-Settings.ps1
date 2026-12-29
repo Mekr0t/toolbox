@@ -15,6 +15,12 @@ $SettingRules = [ordered]@{
     maximized = @{ Default = $false }
     restorePoint = @{ Default = $true }
     confirmRisk  = @{ Default = $true }
+    manager      = @{ Default = 'winget'; Allowed = 'winget', 'choco' }   # which of the two is tried first
+    addNeeds     = @{ Default = $true }
+    skipInstalled = @{ Default = $true }
+    retries      = @{ Default = 1; Min = 0; Max = 2 }
+    keepHistory  = @{ Default = 'all'; Allowed = 'all', '365', '90' }     # days
+    diagnostic   = @{ Default = $false }
     width     = @{ Default = 1280; Min = 960; Max = 10000 }
     height    = @{ Default = 800;  Min = 640; Max = 10000 }
     # A list: ids of the favourite apps.

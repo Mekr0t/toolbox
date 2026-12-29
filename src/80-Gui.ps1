@@ -110,6 +110,7 @@ function Stop-GuiQuery {
     Stop-TweakQuery
     Stop-RecordQuery
     Stop-FileQuery
+    Stop-HistoryKeep
     if (-not $Ui.Query) { return }
     Stop-UpdateQuery $Ui.Query
     $Ui.Query = $null
@@ -119,7 +120,7 @@ function Stop-GuiQuery {
 function Register-QueryShutdown {
     param($Window)
     # A close that waits for the end of a run stops nothing yet.
-    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.RecordsDue = $Ui.FilesDue = $false; $Ui.DetailId = $null })
+    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.RecordsDue = $Ui.FilesDue = $Ui.KeepDue = $false; $Ui.DetailId = $null })
 }
 
 function Start-GuiPlan {
@@ -130,7 +131,7 @@ function Start-GuiPlan {
     if ($Toolbox.NoCatalog -and $Parameters.ContainsKey('Retry')) { Add-LogLine 'warn' 'A retry needs the catalog.'; return }
     Stop-GuiQuery
     $Toolbox.Reinstall = $false   # a step says so itself
-    if (-not (Start-ToolboxPlan @Parameters)) { return }
+    if (-not (Start-ToolboxPlan @Parameters -Options (Get-RunOptions))) { return }
     Set-Busy $true
     Open-RunPage $(if ($Parameters.ContainsKey('Retry')) { 'retry' } elseif ($Parameters.ContainsKey('Restore')) { 'restore' } else { 'plan' })
     # What the run changes is read again once it is over.
@@ -314,6 +315,7 @@ function New-ToolboxWindow {
     Update-CategoryList
     Update-SortHeaders
 
+    Register-SearchEvents    # it is on top of everything, so its keys come first
     Register-ListEvents
     Register-PlanEvents      # its Esc comes before that of the detail panel
     Register-DetailEvents
@@ -324,6 +326,7 @@ function New-ToolboxWindow {
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
+    Register-RunSettingEvents
     Register-OfflineEvents
     Set-WindowPlacement
     Sync-SettingControls
@@ -385,6 +388,7 @@ function Show-Toolbox {
         Step-PlanCheck
         Step-RecordQuery
         Step-FileQuery
+        Step-HistoryKeep
 
         if ($Ui.Running) { Step-Run }
     })

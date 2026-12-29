@@ -61,8 +61,9 @@ function Remove-PlanOrphans {
 }
 
 function Add-PlanSteps {
-    # One step per entry: a new action replaces the old one, in its place.
-    param([object[]] $Plan, [object[]] $Steps, [object[]] $Apps)
+    # One step per entry: a new action replaces the old one, in its place. With
+    # -NoNeeds a missing requirement is left to Get-PlanConflicts.
+    param([object[]] $Plan, [object[]] $Steps, [object[]] $Apps, [switch] $NoNeeds)
     $list = New-Object Collections.ArrayList
     $at = @{}
     foreach ($step in @($Plan | Where-Object { $_ })) { $at[(Get-PlanKey $step)] = $list.Add($step.Clone()) }
@@ -73,7 +74,7 @@ function Add-PlanSteps {
         if ($at.ContainsKey($key)) { $list[$at[$key]] = $new } else { $at[$key] = $list.Add($new) }
         $new
     })
-    Add-PlanNeeds -List $list -From $added -Apps $Apps
+    if (-not $NoNeeds) { Add-PlanNeeds -List $list -From $added -Apps $Apps }
     Remove-PlanOrphans @($list)
 }
 
@@ -160,7 +161,7 @@ function Get-PlanConflicts {
 }
 
 function Resolve-PlanConflict {
-    param([object[]] $Plan, [hashtable] $Conflict, [ValidateSet('keep', 'drop', 'add')][string] $Choice, [object[]] $Apps)
+    param([object[]] $Plan, [hashtable] $Conflict, [ValidateSet('keep', 'drop', 'add')][string] $Choice, [object[]] $Apps, [switch] $NoNeeds)
     $appKey = "apps:$($Conflict.App.id)"
     $needKey = "apps:$($Conflict.Need.id)"
     if ($Choice -eq 'drop') {
@@ -173,14 +174,14 @@ function Resolve-PlanConflict {
     if ($Choice -eq 'keep' -and $Conflict.Type -eq 'needed') {
         $list = New-Object Collections.ArrayList
         foreach ($step in @(Remove-PlanSteps -Plan $Plan -Keys $needKey)) { [void]$list.Add($step) }
-        Add-PlanNeeds -List $list -From @($list) -Apps $Apps
+        if (-not $NoNeeds) { Add-PlanNeeds -List $list -From @($list) -Apps $Apps }
     } elseif ($Choice -eq 'add' -and $Conflict.Type -eq 'missing') {
         $list = New-Object Collections.ArrayList
         foreach ($step in @(Remove-PlanSteps -Plan $Plan -Keys $needKey)) { [void]$list.Add($step) }
         # Auto: it goes again when what needs it does.
         $added = @{ Kind = 'install'; Item = $Conflict.Need; Auto = $true }
         [void]$list.Add($added)
-        Add-PlanNeeds -List $list -From $added -Apps $Apps
+        if (-not $NoNeeds) { Add-PlanNeeds -List $list -From $added -Apps $Apps }
     } else {
         throw "'$Choice' does not resolve a '$($Conflict.Type)' conflict"
     }
@@ -228,8 +229,9 @@ function Sync-PlanWithPc {
 }
 
 function Get-PresetSteps {
-    # -> @{ Steps; Skipped }, Skipped counting what is already in place.
-    param([hashtable] $Preset, [hashtable] $Manifest, [hashtable] $TweakStates)
+    # -> @{ Steps; Skipped }, Skipped counting what is already in place. With
+    # -Reinstall installed apps are not skipped but installed again.
+    param([hashtable] $Preset, [hashtable] $Manifest, [hashtable] $TweakStates, [switch] $Reinstall)
     $skipped = 0
     $steps = @(foreach ($kind in 'apps', 'tweaks', 'scripts') {
         $byId = Get-PlanAppIndex $Manifest[$kind]
@@ -237,9 +239,11 @@ function Get-PresetSteps {
             $item = $byId[[string]$id]
             if (-not $item) { continue }
             if ($kind -eq 'apps') {
-                if (Test-PlanAppPresent $item) { $skipped++ }
                 # Removal-only entries have nothing to install.
-                elseif (@($item['install'] | Where-Object { $_ }).Count) { @{ Kind = 'install'; Item = $item } }
+                $can = [bool]@($item['install'] | Where-Object { $_ }).Count
+                if (Test-PlanAppPresent $item) {
+                    if ($Reinstall -and $can) { @{ Kind = 'install'; Item = $item; Reinstall = $true } } else { $skipped++ }
+                } elseif ($can) { @{ Kind = 'install'; Item = $item } }
             } elseif ($kind -eq 'tweaks') {
                 if ($TweakStates -and $TweakStates[[string]$id] -eq 'on') { $skipped++ }
                 else { @{ Kind = 'tweak'; Item = $item } }

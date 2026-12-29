@@ -256,6 +256,31 @@ Check 'plan: the steps of a preset' {
     $r.Skipped -eq 2 -and $empty.Skipped -eq 1 -and -not $empty.Steps.Count
 }
 
+Check 'plan: installed apps of a preset can be installed again' {
+    $c = New-PlanCatalog -Installed 'b'
+    $manifest = @{ apps = @($c.a, $c.b, @{ id = 'bloat'; installed = $true; uninstall = @(@{ type = 'appx' }) }); tweaks = @(); scripts = @() }
+    $r = Get-PresetSteps -Preset @{ apps = 'a', 'b', 'bloat' } -Manifest $manifest -Reinstall
+    Assert-Text (Get-PlanText $r.Steps) 'install:a install:b'
+    $r.Skipped -eq 1 -and $r.Steps[1].Reinstall -and -not $r.Steps[0].Reinstall
+}
+
+Check 'plan: with dependencies switched off a missing one is a conflict, not a step' {
+    # a needs b needs c
+    $c = New-PlanCatalog
+    $apps = @($c.a, $c.b, $c.c, $c.d, $c.e)
+    $plan = @(Add-PlanSteps -Plan @() -Steps (Step-Of 'install' $c.a) -Apps $apps -NoNeeds)
+    Assert-Text (Get-PlanText $plan) 'install:a'
+    $found = @(Get-PlanConflicts -Plan $plan -Apps $apps)
+    Assert-Text (Get-ConflictText $found) 'missing:a>b'
+    # Adding it names the next one instead of bringing it along.
+    $plan = @(Resolve-PlanConflict -Plan $plan -Conflict $found[0] -Choice 'add' -Apps $apps -NoNeeds)
+    Assert-Text (Get-PlanText $plan) 'install:a install:b*'
+    $found = @(Get-PlanConflicts -Plan $plan -Apps $apps)
+    Assert-Text (Get-ConflictText $found) 'missing:b>c'
+    $plan = @(Resolve-PlanConflict -Plan $plan -Conflict $found[0] -Choice 'add' -Apps $apps -NoNeeds)
+    -not @(Get-PlanConflicts -Plan $plan -Apps $apps).Count
+}
+
 Check 'plan: what the check knows about this PC' {
     function Get-WingetPath { throw 'broken' }
     $r = Get-PlanEnvironment

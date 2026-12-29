@@ -57,7 +57,7 @@ function Set-WindowLanguage {
     # A closed combo box keeps showing the old text until it is selected again.
     $applying = $Ui.Applying
     $Ui.Applying = $true
-    foreach ($name in 'SetTheme', 'SetLanguage', 'SetStart') {
+    foreach ($name in 'SetTheme', 'SetLanguage', 'SetStart', 'SetManager', 'SetRetries', 'SetKeep') {
         $combo = $Ui[$name]
         if (-not $combo) { continue }
         $index = $combo.SelectedIndex
@@ -74,6 +74,7 @@ function Set-WindowLanguage {
     Update-CloseAsk
     Update-RecordPages
     if ($Ui.StatusText) { $Ui.StatusText.Text = Convert-StatusText $Ui.Status }
+    Update-Search
 }
 
 function Convert-StatusText {

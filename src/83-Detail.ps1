@@ -150,7 +150,7 @@ function Get-DetailFields {
                      elseif ($asking) { Get-Text 'Asking winget' } else { $dash }
         , @((Get-Text 'Available version'), $available)
     }
-    $steps = @($App['install'] | Where-Object { $_ })
+    $steps = @(Get-InstallSteps $App $Settings['manager'])
     if ($steps.Count) { , @((Get-Text 'Source'), (Get-SourceText $steps[0])) }
     if ($steps.Count -gt 1) { , @((Get-Text 'Fallback source'), (($steps[1..($steps.Count - 1)] | ForEach-Object { Get-SourceText $_ }) -join "`n")) }
     $category = [string](Get-ItemProp $App 'category' 'Other')
@@ -160,7 +160,8 @@ function Get-DetailFields {
         $id = $_
         $all | Where-Object { $_.id -eq $id } | ForEach-Object { Get-EntryName $_ }
     })
-    $text = if ($needs) { Get-Text '{0}, added automatically' ($needs -join ', ') } else { Get-Text 'None' }
+    $text = if ($needs -and $Settings['addNeeds'] -eq $false) { $needs -join ', ' }
+            elseif ($needs) { Get-Text '{0}, added automatically' ($needs -join ', ') } else { Get-Text 'None' }
     , @((Get-Text 'Dependencies'), $text)
     # What TOOLBOX_APPS takes.
     , @((Get-Text 'ID'), [string]$App['id'])

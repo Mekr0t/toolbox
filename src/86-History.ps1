@@ -87,7 +87,7 @@ function Reset-Records {
 function Update-HistoryList {
     # A run ended: every record is looked at again, once a page shows them.
     $Ui.RecordEpoch++
-    $Ui.RecordsDue = $Ui.RecordsLook = $Ui.FilesDue = $true
+    $Ui.RecordsDue = $Ui.RecordsLook = $Ui.FilesDue = $Ui.KeepDue = $true
 }
 
 function Get-RecordFiles {
@@ -509,6 +509,7 @@ function New-HistoryStep {
     # What a run was at when it died, and what it never got to.
     if ($Record.Status -ne 'running') { if ($status -eq 'running') { $status = 'interrupted' } elseif ($status -eq 'pending') { $status = 'skipped' } }
     $words = @(if ($Action.reason -eq 'installed') { Get-Text 'already installed' } else { Get-StatusWord $status })
+    if ($Action.retries) { $words += Get-RetryText $Action.retries }
     if ($Action.restored) { $words += Get-Text 'restored' }
     if ($Action.reboot) { $words += Get-Text 'restart needed' }
     $colour = @{ ok = 'Ok'; failed = 'Red'; interrupted = 'Red'; running = 'Amber' }[$status]

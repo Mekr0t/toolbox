@@ -363,6 +363,154 @@ Check 'run: entries of an older Toolbox give a sensible result' {
     (Get-RunSummary -Operation $op).State -eq 'failed'
 }
 
+# --- settings of the window, as options of a run -------------------------------
+
+function New-CountedTool {
+    # Writes a line into calls.txt at every start. Fails with -ExitCode so many times, then works.
+    param([string] $Name, [int] $ExitCode, [int] $Failures = 99)
+    $path = New-FakeTool $Name 0
+    Set-Content -LiteralPath $path -Encoding ASCII -Value @(
+        '@echo off', 'echo %*>>"%~dp0calls.txt"', 'for /f %%n in (''%SystemRoot%\System32\find.exe /c /v "" ^< "%~dp0calls.txt"'') do set n=%%n',
+        "if %n% GTR $Failures exit 0", 'echo Something went wrong', "exit $ExitCode")
+    $path
+}
+
+function Get-Calls { param([string] $Tool) $file = Join-Path (Split-Path $Tool) 'calls.txt'; if (Test-Path $file) { @(Get-Content $file).Count } else { 0 } }
+
+Check 'run: a passing cause is tried again, as often as the settings say' {
+    $a = New-TestApp 'a'
+    $Toolbox = New-AppSandbox $a
+    . $SourceMocks
+    $network = -1978334969; $hash = -1978335215; $busy = -1978334974
+    # exit code, failures, retries -> calls, status, retries in the record
+    foreach ($case in @(
+        @($network, 1, 1, '2 ok 1'), @($network, 1, 0, '1 failed '), @($network, 99, 2, '3 failed 2'), @($network, 2, 2, '3 ok 2'),
+        @($busy, 1, 1, '2 ok 1'), @($hash, 1, 2, '1 failed '), @($network, 1, $null, '1 failed '))) {
+        $tool.winget = New-CountedTool 'winget' $case[0] $case[1]
+        $RunOptions = if ($null -ne $case[2]) { @{ Retries = $case[2]; Wait = 0 } }   # the console passes none
+        $r = Invoke-Worker @(Step-Of 'install' $a)
+        $record = (Get-Newest).actions[0]
+        Assert-Text "$(Get-Calls $tool.winget) $($record.status) $($record.retries)" $case[3]
+        if ([int]$record.retries -ne $r.Steps[0].Retries) { throw 'the live step says something else' }
+        if ($record.retries -and $r.Log -notmatch "Trying again in 0 s \(1 of $($case[2])\)") { throw $r.Log }
+        # The record is about the last try only.
+        if ($record.status -eq 'failed' -and @([regex]::Matches($record.error, 'winget 0x')).Count -ne 1) { throw $record.error }
+        if ($r.Failed -ne [int]($record.status -eq 'failed')) { throw "counted $($r.Failed) times" }
+    }
+    # An update and an uninstall too.
+    $RunOptions = @{ Retries = 1; Wait = 0 }
+    foreach ($kind in 'update', 'uninstall') {
+        $tool.winget = New-CountedTool 'winget' $busy 1
+        [void](Invoke-Worker @(Step-Of $kind $a))
+        Assert-Text "$kind $(Get-Calls $tool.winget) $((Get-Newest).actions[0].status)" "$kind 2 ok"
+    }
+    # The wait: longer each time, and longest for another installation. A cancel ends it.
+    $slept = @{ n = 0 }
+    function Start-Sleep { $slept.n++; $Sync.Cancel = $true }
+    $RunOptions = @{ Retries = 2; Wait = 10 }
+    foreach ($case in @(@($network, 10), @($busy, 30))) {
+        $tool.winget = New-CountedTool 'winget' $case[0]
+        $r = Invoke-Worker @(Step-Of 'install' $a)
+        if ($r.Log -notmatch "Trying again in $($case[1]) s \(1 of 2\)") { throw $r.Log }
+        $record = (Get-Newest).actions[0]
+        Assert-Text "$(Get-Calls $tool.winget) $($record.status) $($record.retries)" '1 failed '
+        if (-not (Get-FailureInfo $record).Code) { throw 'the cause was lost' }
+    }
+    $slept.n -eq 2
+}
+
+Check 'run: tweaks, scripts and the restore point are never tried again' {
+    $Toolbox = New-PointSandbox
+    . $PointMocks
+    $calls = @{ n = 0 }
+    function Invoke-Payload { $calls.n++; throw (New-Object Net.WebException 'x', ([Net.WebExceptionStatus]::NameResolutionFailure)) }
+    function Set-CatalogTweak { $calls.n++; throw (New-Object Net.WebException 'x', ([Net.WebExceptionStatus]::NameResolutionFailure)) }
+    $RunOptions = @{ Retries = 2; Wait = 0 }
+    [void](Invoke-Worker @((Step-Of 'script' @{ id = 's'; name = 'S'; run = 'payloads/s.ps1' }), (Step-Of 'tweak' @{ id = 't'; name = 'T' })))
+    if ($calls.n -ne 2) { throw "$($calls.n) calls" }
+    if (@((Get-Newest).actions | Where-Object { $_.retries -or $_.status -ne 'failed' }).Count) { throw 'records' }
+    [void](Invoke-Worker @(Step-Of 'install' $Toolbox.Manifest.apps[0]) -RestorePoint)
+    $calls.n -eq 3
+}
+
+Check 'run: the preferred package manager goes first, the other one is the fallback' {
+    $types = { param($App, $Manager) @(Get-InstallSteps $App $Manager | ForEach-Object { $_.type }) -join ' ' }
+    $app = @{ install = @(@{ type = 'download' }, @{ type = 'winget' }, @{ type = 'scoop' }, @{ type = 'choco' }) }
+    Assert-Text (& $types $app 'choco') 'download choco scoop winget'
+    Assert-Text (& $types $app 'winget') 'download winget scoop choco'
+    Assert-Text (& $types $app '') 'download winget scoop choco'
+    Assert-Text (& $types @{ install = @(@{ type = 'winget' }) } 'choco') 'winget'
+    if (@(Get-InstallSteps @{} 'choco').Count) { throw 'steps out of nothing' }
+
+    $a = New-TestApp 'a'
+    $Toolbox = New-AppSandbox $a
+    . $SourceMocks
+    function Uninstall-ViaChoco { param($Id) (Invoke-Cli -FilePath $tool.choco -Arguments $Id).Success }
+    foreach ($case in @(@('choco', 0, 'choco 0 1'), @('choco', 1, 'winget 1 1'), @('winget', 0, 'winget 1 0'), @($null, 0, 'winget 1 0'))) {
+        foreach ($kind in 'install', 'uninstall') {
+            $tool.winget = New-CountedTool 'winget' 0 0
+            $tool.choco = New-CountedTool 'choco' $case[1] $(if ($case[1]) { 99 } else { 0 })
+            $RunOptions = if ($case[0]) { @{ Manager = $case[0] } }
+            [void](Invoke-Worker @(Step-Of $kind $a))
+            $record = (Get-Newest).actions[0]
+            Assert-Text "$($record.source) $(Get-Calls $tool.winget) $(Get-Calls $tool.choco)" $case[2]
+            if ($record.status -ne 'ok') { throw "$kind $($record.error)" }
+        }
+    }
+    $true
+}
+
+Check 'run: without automatic dependencies a missing one stops the app' {
+    $base = New-TestApp 'base'; $top = New-TestApp 'top' @('base')
+    $Toolbox = New-AppSandbox $base, $top
+    $calls = New-Object Collections.ArrayList
+    $world = @{ base = $false; top = $false }
+    function Get-DetectedState { param($Apps) , @($Apps | ForEach-Object { $world[$_.id] }) }
+    function Install-CatalogApp { param($App) [void]$calls.Add($App.id); $true }
+    $RunOptions = @{ AddNeeds = $false }
+    $r = Invoke-Worker @(Step-Of 'install' $top)
+    if ($calls.Count -or $r.Steps.Count -ne 1) { throw "installed: $calls" }
+    $why = Get-FailureInfo (Get-Newest).actions[0]
+    $values = $why.Values
+    Assert-Text (Get-Text $why.Cause @values) 'It needs BASE, which is not installed.'
+    # In the plan it still goes first; there or not certain, it is no obstacle.
+    [void](Invoke-Worker @((Step-Of 'install' $top), (Step-Of 'install' $base)))
+    Assert-Text "$calls" 'base top'
+    foreach ($state in $true, $null) { $calls.Clear(); $world.base = $state; [void](Invoke-Worker @(Step-Of 'install' $top)); Assert-Text "$calls" 'top' }
+    $calls.Clear(); $world.base = $false; $RunOptions = @{ AddNeeds = $true }
+    [void](Invoke-Worker @(Step-Of 'install' $top))
+    "$calls" -eq 'base top'
+}
+
+Check 'run: the diagnostic mode logs the command and all that it printed' {
+    $a = New-TestApp 'a'
+    $Toolbox = New-AppSandbox $a
+    . $SourceMocks
+    $tool.winget = New-FakeTool 'winget' 0 (@(1..20 | ForEach-Object { "Line $_ of the output" }) + '-', '10 MB / 55 MB', 'xx  40%%')
+    $lines = { param($Log) @([regex]::Matches($Log, 'Line \d+ of')).Count }
+    $r = Invoke-Worker @(Step-Of 'install' $a)
+    if ((& $lines $r.Log) -ge 13 -or $r.Log -match 'exit code|install --id') { throw $r.Log }
+    $RunOptions = @{ Detail = $true }
+    $r = Invoke-Worker @(Step-Of 'install' $a)
+    if ((& $lines $r.Log) -ne 20 -or $r.Log -match '55 MB|40%') { throw $r.Log }
+    if ($r.Log -notmatch '> .+winget\.cmd install --id Test\.a --exact' -or $r.Log -notmatch 'exit code 0 after [\d.,]+ s') { throw $r.Log }
+    $true
+}
+
+Check 'run: the options reach the real runspace' {
+    $base = New-TestApp '_zzbase'; $top = New-TestApp '_zztop' @('_zzbase')
+    $own = @{ id = '_zzown'; name = '_ZZOWN'; install = @(@{ type = 'script'; path = 'payloads/_none.ps1' }) }
+    $Toolbox = New-AppSandbox $base, $top, $own
+    function Start-InstallerGuard { }   # the real one writes to HKLM
+    if (-not (Start-ToolboxPlan -Plan @((Step-Of 'install' $top), (Step-Of 'install' $own)) -Options @{ Manager = 'choco'; AddNeeds = $false; Retries = 2; Wait = 0; Detail = $true })) { throw 'refused' }
+    if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
+    $Sync.Shell.Dispose(); $Sync.Shell = $null
+    $line = ''; $log = @(while ($Sync.LogQueue.TryDequeue([ref]$line)) { $line }) -join "`n"
+    if ($log -match 'is not recognized|Worker failed') { throw $log }
+    Assert-Text (Get-StepsText $Sync.Steps) 'install:_zztop=failed install:_zzown=failed'
+    (Get-Newest).actions[0].error -eq 'needs _ZZBASE, which is not installed'
+}
+
 Check 'run: the real runspace fills the steps and is reset by the next run' {
     $Toolbox = New-Sandbox
     $Toolbox.Manifest = @{ apps = @(); tweaks = @(); scripts = @() }

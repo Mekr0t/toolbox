@@ -521,7 +521,7 @@ function Start-FileDelete {
 function Add-FileList {
     # The programs of a saved list that the catalog has and the PC does not.
     param([hashtable] $File)
-    $found = Get-AppListSteps $File $Toolbox.Manifest.apps
+    $found = Get-AppListSteps $File $Toolbox.Manifest.apps -Reinstall:(Test-ReinstallLists)
     $name = '{0}, {1}' -f (Get-FileTitle $File), (Get-DayText $File.Created)
     Add-GuiSteps $found.Steps -Note @{ Kind = 'list'; Values = $name, $found.Steps.Count, $found.Installed, $found.Unknown.Count }
     Show-Page 'plan'

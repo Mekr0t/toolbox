@@ -43,7 +43,7 @@ function Set-PageContent {
     Update-PlanBar
     if ($Page -in 'history', 'backups') { Open-RecordPage $Page }
     if ($Page -ne 'backups' -and $Ui.PlanAsk.Kind -eq 'delete') { $Ui.PlanAsk = $null; Update-PlanAsk }
-    if ($Ui.PlanAsk.Kind -like 'preset-*') { $Ui.PlanAsk = $null; Update-PlanAsk }
+    if ($Ui.PlanAsk.Kind -like 'preset-*' -or $Ui.PlanAsk.Kind -eq 'keep') { $Ui.PlanAsk = $null; Update-PlanAsk }
     if ($Page -ne 'preset-edit') { $Ui.PresetEdit = $null }
     Update-PresetPages
     if ($Page -notin 'apps', 'updates') { return }
@@ -356,6 +356,7 @@ function Sync-SettingControls {
     $Ui.SetCompact.IsChecked = $Settings['compact']
     $Ui.SetPoint.IsChecked = $Settings['restorePoint']
     $Ui.SetRisk.IsChecked = $Settings['confirmRisk']
+    Sync-RunSettings
     $Ui.Applying = $applying
 }
 

@@ -353,7 +353,7 @@ function Find-LayoutProblems {
                     -not (Test-TrimAllowed $node)) { $problems += "$name is trimmed" }
                 if ($seen.Left -lt -1 -or $seen.Top -lt -1 -or $seen.Right -gt $root.ActualWidth + 1 -or
                     $seen.Bottom -gt $root.ActualHeight + 1) { $problems += "$name is outside the window" }
-                if (-not $item.Inside -and $node.Name -notin 'SearchHint', 'EditNameHint', 'EditFilterHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
+                if (-not $item.Inside -and $node.Name -notin 'SearchHint', 'EditNameHint', 'EditFilterHint', 'FindHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
             }
         }
         $inside = $item.Inside -or $control

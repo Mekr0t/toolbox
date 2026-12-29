@@ -47,10 +47,23 @@ function Invoke-Payload {
     $true
 }
 
+function Get-InstallSteps {
+    <#  The sources of an app in the order they are tried. -Manager puts winget or
+        Chocolatey before the other one; any other source keeps its place. #>
+    param([hashtable] $App, [string] $Manager)
+    $steps = @(Get-ItemProp $App 'install' @() | Where-Object { $_ })
+    if (-not $Manager) { return $steps }
+    $type = { param($Step) ([string](Get-ItemProp $Step 'type' 'winget')).ToLower() }
+    $both = @($steps | Where-Object { (& $type $_) -in 'winget', 'choco' })
+    $both = @($both | Where-Object { (& $type $_) -eq $Manager }) + @($both | Where-Object { (& $type $_) -ne $Manager })
+    $next = 0
+    foreach ($step in $steps) { if ($both -contains $step) { $both[$next++] } else { $step } }
+}
+
 function Install-CatalogApp {
     param([hashtable] $App, [bool] $Reinstall)
     $name  = Get-ItemProp $App 'name' (Get-ItemProp $App 'id' '?')
-    $steps = @(Get-ItemProp $App 'install' @())
+    $steps = @(Get-InstallSteps $App $RunOptions.Manager)
     if (-not $steps) { Write-Log "$name has no install steps" 'err'; return $false }
     Write-Log "Installing $name" 'step'
     foreach ($step in $steps) {
@@ -72,7 +85,8 @@ function Uninstall-CatalogApp {
     param([hashtable] $App)
     $name  = Get-ItemProp $App 'name' (Get-ItemProp $App 'id' '?')
     # Fall back to the install steps: winget/choco/scoop uninstall by the same id.
-    $steps = @(Get-ItemProp $App 'uninstall' (Get-ItemProp $App 'install' @()))
+    # In the same order, or Chocolatey would go on listing what winget removed.
+    $steps = @(Get-ItemProp $App 'uninstall' @(Get-InstallSteps $App $RunOptions.Manager))
     Write-Log "Removing $name" 'step'
     foreach ($step in $steps) {
         Start-Attempt (Get-ItemProp $step 'type' 'winget')

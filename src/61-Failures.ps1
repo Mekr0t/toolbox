@@ -66,6 +66,8 @@ $FailureTexts = @{
                   'Update it in the app itself or from its website.'
     needs       = 'It needs {0}, which could not be installed.',
                   'Solve that one first, then retry both.'
+    missing     = 'It needs {0}, which is not installed.',
+                  'Add it to the plan too, or let Toolbox add dependencies in Settings.'
     gone        = 'It is no longer in the catalog.',
                   'Toolbox cannot repeat it. It may have a new name in the catalog.'
     payload     = 'A file from the server does not belong to this version of Toolbox, so it was not run.',
@@ -313,6 +315,7 @@ function Get-FailureKey {
     # What Toolbox itself throws.
     switch -Regex ($Message) {
         '^needs .+, which failed$'                    { return 'needs' }
+        '^needs .+, which is not installed$'          { return 'missing' }
         'no longer in the catalog'                    { return 'gone' }
         '\(hash mismatch\)|not part of this Toolbox build' { return 'payload' }
         '^history cannot be written'                  { return 'history' }
@@ -356,7 +359,7 @@ function Get-FailureInfo {
                elseif ($message) { 'unknown' } else { 'unrecorded' }
     }
     $values = @()
-    if ($key -eq 'needs') { $values = @($message -replace '^needs ' -replace ', which failed$') }
+    if ($key -in 'needs', 'missing') { $values = @($message -replace '^needs ' -replace ', which (failed|is not installed)$') }
     if ($key -eq 'nomanager') { $values = @(if ($source) { $source } elseif ($message -match '(\w+) (is not |un)available') { $Matches[1] }) }
     @{
         Cause = $FailureTexts[$key][0]; Advice = $FailureTexts[$key][1]
@@ -372,13 +375,34 @@ function Get-FailureLine {
     ($Failure.Cause -f $Failure.Values) + $(if ($Failure.Code) { " ($($Failure.Code))" })
 }
 
+# --- another try -------------------------------------------------------------
+
+function Get-RetryCause {
+    # The key in $FailureTexts of a cause that may be over in a moment, or nothing.
+    param([object[]] $Attempts)
+    foreach ($attempt in $Attempts) {
+        $key = Get-FailureKey $attempt.Source $attempt.ExitCode $attempt.InstallerCode $attempt.Kind $attempt.Message $attempt.Line
+        if ($key -in 'network', 'server', 'download', 'source', 'busy') { return $key }
+    }
+}
+
+function Wait-Retry {
+    # Says why there is another try, and waits. A cancel ends the wait.
+    param([string] $Cause, [int] $Try)
+    # Another installation takes longer than a connection that dropped.
+    $seconds = [int]$RunOptions.Wait * $Try * $(if ($Cause -eq 'busy') { 3 } else { 1 })
+    Write-Log "  $($FailureTexts[$Cause][0]) Trying again in $seconds s ($Try of $($RunOptions.Retries))" 'warn'
+    $until = [DateTime]::UtcNow.AddSeconds($seconds)
+    while (-not $Sync.Cancel -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 200 }
+}
+
 # --- the steps of a run, for the window --------------------------------------
 
 function New-RunStep {
     param([string] $Kind, $Item)
     [hashtable]::Synchronized(@{
         Kind = $Kind; Id = [string]$Item.id; Name = [string]$Item.name; Status = 'pending'; Reason = ''
-        Started = $null; Seconds = $null; Failure = $null; Restart = $false
+        Started = $null; Seconds = $null; Failure = $null; Restart = $false; Retries = 0
     })
 }
 

@@ -130,8 +130,8 @@ function Get-PresetOffer {
     # The steps the preset would add to the plan now, without what is in -Off.
     param([hashtable] $Preset, [hashtable] $Off = @{})
     if (-not $Toolbox.Manifest) { return }
-    (Get-PresetSteps -Preset $Preset -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates).Steps | Where-Object {
-        $_ -and -not $Off[(Get-PlanKey $_)] -and -not (Test-StepAction $Ui.PlanSteps[(Get-PlanKey $_)] $_.Kind)
+    (Get-PresetSteps -Preset $Preset -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates -Reinstall:(Test-ReinstallLists)).Steps | Where-Object {
+        $_ -and -not $Off[(Get-PlanKey $_)] -and -not (Test-StepAction $Ui.PlanSteps[(Get-PlanKey $_)] (Get-StepAction $_))
     }
 }
 
@@ -148,7 +148,7 @@ function Get-PresetReason {
     param([hashtable] $Preset, [object[]] $Offer)
     if ($Ui.Running) { return Get-Text 'A run is in progress.' }
     if (@($Offer | Where-Object { $_ }).Count) { return '' }
-    if ($Toolbox.Manifest -and @((Get-PresetSteps -Preset $Preset -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates).Steps).Count) {
+    if ($Toolbox.Manifest -and @((Get-PresetSteps -Preset $Preset -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates -Reinstall:(Test-ReinstallLists)).Steps).Count) {
         return Get-Text 'What is missing is in the plan already.'
     }
     if ((Get-PresetStatus $Preset).Missing) { Get-Text 'What is missing cannot be installed from this catalog.' }
@@ -347,8 +347,9 @@ function Get-PresetLines {
             switch ($kind) {
                 'apps' {
                     $info = Get-AppInfo $item
-                    $there = $info.Installed
-                    $line.Text = if ($there) { Get-Text 'Installed' } else { $info.State }
+                    # Installed ones can be chosen too when they are installed again.
+                    $there = $info.Installed -and -not (Test-ReinstallLists)
+                    $line.Text = if ($info.Installed) { Get-Text 'Installed' } else { $info.State }
                     $line.Can = -not $there -and @($item['install'] | Where-Object { $_ }).Count
                 }
                 'tweaks' {

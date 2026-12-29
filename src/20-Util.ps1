@@ -104,7 +104,9 @@ function Get-RemoteText {
 
 function Invoke-Cli {
     <#  Runs a console tool, streams its output into the log, returns the exit code.
-        Output is redirected to temp files so large output can never deadlock us. #>
+        Output is redirected to temp files so large output can never deadlock us.
+        In the diagnostic mode of the window the log gets the command, all it
+        printed and its exit code. The arguments hold ids and paths, no secrets. #>
     param(
         [Parameter(Mandatory)][string] $FilePath,
         [string] $Arguments = '',
@@ -113,18 +115,22 @@ function Invoke-Cli {
     )
     $out = [IO.Path]::GetTempFileName()
     $err = [IO.Path]::GetTempFileName()
+    $detail = [bool]$RunOptions.Detail
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    if ($detail) { Write-Log "  > $FilePath $Arguments" 'dim' }
     try {
         $p = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -ErrorAction Stop `
                            -RedirectStandardOutput $out -RedirectStandardError $err
         $code = $p.ExitCode
-        if (-not $Quiet) {
+        if ($detail -or -not $Quiet) {
             foreach ($file in @($out, $err)) {
-                Get-Content -LiteralPath $file -ErrorAction SilentlyContinue |
-                    Where-Object { $_ -and $_.Trim() } |
-                    Select-Object -Last 12 |
-                    ForEach-Object { Write-Log "  $_" 'dim' }
+                $lines = @(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Where-Object { $_ -and $_.Trim() })
+                # All but the hundreds of steps of a spinner or a progress bar.
+                if ($detail) { $lines = @($lines -notmatch '^\W*$|\d\s*[KMG]?B\s*/\s*\d|\d\s*%[\s=\]]*$') } else { $lines = @($lines | Select-Object -Last 12) }
+                foreach ($line in $lines) { Write-Log "  $line" 'dim' }
             }
         }
+        if ($detail) { Write-Log ('  exit code {0} after {1} s' -f $code, [Math]::Round($watch.Elapsed.TotalSeconds, 1)) 'dim' }
         $text = (Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue) + "`n" +
                 (Get-Content -LiteralPath $err -Raw -ErrorAction SilentlyContinue)
         Set-AttemptResult $code $text

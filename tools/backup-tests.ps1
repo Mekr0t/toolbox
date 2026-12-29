@@ -322,6 +322,72 @@ Check 'backups: only a history entry can be deleted, and not during a run' {
     (Remove-HistoryEntry $op.id).Ok -and -not (Test-Path -LiteralPath $file)
 }
 
+function New-OldRecord {
+    # A run of -Days ago. -State of its tweak: restorable, restored, none; or app, script.
+    param([int] $Days, [string] $State, [string] $Kind = 'run', [string] $SourceId)
+    $op = New-Operation -Kind $Kind -Title $State -SourceId $SourceId -Plan @()
+    $when = [DateTime]::Now.AddDays(-$Days)
+    $op.id = $when.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 4)
+    $op.started = $when.ToUniversalTime().ToString('o')
+    $op.status = 'done'
+    $entry = @{ before = @{ kind = 'registry'; path = 'HKCU:\Software\None'; name = 'V'; existed = $false; value = $null; type = 'DWord' }; after = $null }
+    $op.actions = @(switch ($State) {
+        'app'    { @{ kind = 'install'; status = 'ok'; item = @{ id = 'a'; name = 'A' }; restored = $false; installedBefore = $false; installedAfter = $true } }
+        'script' { @{ kind = 'script'; status = 'failed'; item = @{ id = 's'; name = 'S' }; restored = $false } }
+        default  { @{ kind = $(if ($Kind -eq 'restore') { 'revert' } else { 'tweak' }); status = 'ok'; item = @{ id = 't'; name = 'T' }; restored = $State -eq 'restored'
+                      entries = @(if ($State -ne 'none') { $entry }); sourceIndex = 0 } }
+    })
+    Save-Operation $op
+    $op.id
+}
+
+Check 'backups: old history goes, but not what can still be restored' {
+    $Toolbox = New-Sandbox
+    $left = { (@(Get-OperationList) | ForEach-Object { [string]$_.id } | Sort-Object) -join ' ' }
+    $go = @(foreach ($state in 'restored', 'none', 'app', 'script') { New-OldRecord 100 $state })
+    # A restore that is undone already points to a run that goes too.
+    $go += New-OldRecord 99 'restored' 'restore' $go[0]
+    $keep = @((New-OldRecord 100 'restorable'), (New-OldRecord 400 'restorable' 'restore' $go[0]), (New-OldRecord 89 'none'), (New-OldRecord 0 'app'))
+    # Unreadable, and foreign files: never touched.
+    $broken = [DateTime]::Now.AddDays(-500).ToString('yyyyMMdd-HHmmss') + '-abcd'
+    [IO.File]::WriteAllText((Get-OperationPath $broken), 'not json')
+    $keep += $broken
+    $foreign = Join-Path $Toolbox.HistoryDir 'notes.json'
+    [IO.File]::WriteAllText($foreign, '{}')
+
+    $Toolbox.DryRun = $true
+    if ((Remove-OldHistory 90).Removed) { throw 'removed in a dry run' }
+    $Toolbox.DryRun = $false
+    if ((Remove-OldHistory 365).Removed -or (Remove-OldHistory 90 @{ Stop = $true }).Removed) { throw 'too much' }
+
+    # Behind a link nothing is deleted.
+    $real = $Toolbox.HistoryDir
+    $Toolbox.HistoryDir = Join-Path $Toolbox.DataDir 'link'
+    New-Item -ItemType Junction -Path $Toolbox.HistoryDir -Value $real | Out-Null
+    try { $linked = Remove-OldHistory 90 } finally { [IO.Directory]::Delete($Toolbox.HistoryDir); $Toolbox.HistoryDir = $real }
+    if ($linked.Removed -or $linked.Error -ne 'The history is behind a link') { throw "link: $($linked.Error)" }
+
+    # Nor while a run holds the lock.
+    $gate = [hashtable]::Synchronized(@{ Go = $false; Held = $false })
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript('param($Name, $Gate) $m = New-Object Threading.Mutex($false, $Name); [void]$m.WaitOne(); $Gate.Held = $true
+        while (-not $Gate.Go) { Start-Sleep -Milliseconds 20 }; $m.ReleaseMutex(); $m.Dispose()').AddArgument((Get-ToolboxMutexName)).AddArgument($gate)
+    $handle = $shell.BeginInvoke()
+    try {
+        Wait-For { $gate.Held }
+        $busy = Remove-OldHistory 90
+    } finally { $gate.Go = $true; [void]$handle.AsyncWaitHandle.WaitOne(5000); $shell.Dispose() }
+    if ($busy.Removed -or $busy.Error -ne 'Another Toolbox operation is running') { throw "lock: $($busy.Error)" }
+    if (@(Get-OperationList).Count -ne $go.Count + $keep.Count) { throw 'something is gone already' }
+
+    $done = Remove-OldHistory 90
+    if ($done.Removed -ne $go.Count -or $done.Error) { throw "$($done.Removed) $($done.Error)" }
+    Assert-Text (& $left) (($keep | Sort-Object) -join ' ')
+    # A record that became restorable since it was looked at stays.
+    $late = Remove-HistoryEntry $keep[0] -OlderThan ([DateTime]::Now)
+    -not $late.Ok -and -not $late.Error -and [IO.File]::Exists($foreign) -and -not (Remove-OldHistory 90).Removed
+}
+
 Check 'backups: restore points, and why there are none' {
     $mock = @{ points = @(); error = $null }
     function Get-ComputerRestorePoint { [CmdletBinding()] param() if ($mock.error) { throw $mock.error }; $mock.points }
@@ -399,6 +465,8 @@ Check 'backups: a saved list becomes install steps from the catalog' {
               @{ id = 'vlc'; name = 'VLC'; installed = $true; install = @(@{ type = 'winget'; id = 'VideoLAN.VLC' }) })
     $found = Get-AppListSteps -File @{ Ids = @('git.git', 'VideoLAN.VLC', 'Some.Thing') } -Apps $apps
     $none = Get-AppListSteps -File @{ Ids = @() } -Apps $apps
+    $again = Get-AppListSteps -File @{ Ids = @('git.git', 'VideoLAN.VLC', 'Some.Thing') } -Apps $apps -Reinstall
+    if ($again.Installed -or @($again.Steps | Where-Object { $_.Reinstall }).Count -ne $found.Installed) { throw 'installed ones are not added again' }
     $found.Steps.Count -eq 1 -and $found.Steps[0].Kind -eq 'install' -and [object]::ReferenceEquals($found.Steps[0].Item, $apps[0]) -and
     $found.Installed -eq 1 -and ($found.Unknown -join ' ') -eq 'Some.Thing' -and -not $none.Steps.Count -and -not $none.Unknown.Count
 }
