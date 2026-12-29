@@ -43,6 +43,38 @@ Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
 
+## Upgrading to 2.0.0
+
+Set `version` in your private `toolbox.config.json` to `2.0.0` and publish. The
+server needs no change. History from 1.2 on stays readable and restorable, and the
+console modes work as before.
+
+The window is new:
+
+* **Nothing runs at once any more.** Every button fills one [change plan](#the-change-plan),
+  which shows risk, reversibility and restarts, finds conflicts and creates a restore
+  point first.
+* **[The run](#the-run)** shows every step, and afterwards why something failed and what
+  to try.
+* **[Overview](#the-overview)**, **Presets** with [your own](#your-own-presets),
+  **[Backups](#backups)** and a History that says what can still be undone, down to
+  single tweaks.
+* **Ctrl+K** [searches everywhere](#search-everywhere). Slovak and English, dark and
+  light, and more settings.
+* It [keeps working without internet](#without-internet) from a checked copy of the
+  release.
+
+Behaviour that changed, also in the console:
+
+* **Reinstall really reinstalls**: winget and Chocolatey are called with `--force`.
+  Before, they only looked for an upgrade and reported success.
+* **Installers cannot close Toolbox** in the middle of a run. For the time of a run it
+  sets the Windows Installer policy `DisableAutomaticApplicationShutdown`; an installer
+  may ask for a restart instead of closing a program.
+* **"Flush DNS + reset network stack"** no longer counts as failed because of the one
+  value that Windows protects.
+* Payloads and the catalog come from the saved copy when the server does not answer.
+
 ## Upgrading to 1.4.0
 
 Set `version` in your private `toolbox.config.json` to `1.4.0` and publish. The
@@ -174,7 +206,7 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
@@ -244,8 +276,8 @@ goes live like any other.
 ### Publishing
 
 ```powershell
-git tag v1.4.0
-git push origin v1.4.0
+git tag v2.0.0
+git push origin v2.0.0
 ```
 
 The tag must be on `main`. GitHub tests, builds, then waits: **approve the
