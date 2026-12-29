@@ -3,7 +3,7 @@
 # =============================================================================
 
 # In the order of the tabs; the sidebar has its own, and none for the plan and its run.
-$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan', 'run'
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan', 'run', 'backups'
 $NavPages = @($PageNames | Where-Object { $_ -notin 'plan', 'run' })
 
 # --- pages -------------------------------------------------------------------
@@ -37,6 +37,8 @@ function Set-PageContent {
     if ($Page -eq 'plan') { [void](Update-PlanEnvironment); Update-PlanPage }
     if ($Page -eq 'run') { Reset-RunView }
     Update-PlanBar
+    if ($Page -in 'history', 'backups') { Open-RecordPage $Page }
+    if ($Page -ne 'backups' -and $Ui.PlanAsk.Kind -eq 'delete') { $Ui.PlanAsk = $null; Update-PlanAsk }
     if ($Page -notin 'apps', 'updates') { return }
     $target = if ($Page -eq 'apps') { $Ui.AppsTab } else { $Ui.UpdatesTab }
     if ($target.Content -ne $Ui.AppsView) {
@@ -81,6 +83,10 @@ function Update-PageHeader {
             $title = Get-Text 'History'
             $sub = Get-Text 'What Toolbox did on this PC'
         }
+        'backups' {
+            $title = Get-Text 'Backups'
+            $sub = Get-Text 'Everything you can go back to'
+        }
         'settings' { $title = Get-Text 'Settings' }
         'plan' {
             $title = Get-Text 'Change plan'
@@ -102,6 +108,7 @@ function Update-PageHeader {
     $Ui.BtnStop.Visibility = if ($page -eq 'run' -and $Ui.Running) { 'Visible' } else { 'Collapsed' }
     $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
     $Ui.SearchArea.Visibility = if ($page -in 'apps', 'updates', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
+    $Ui.BackupHead.Visibility = if ($page -eq 'backups') { 'Visible' } else { 'Collapsed' }
 }
 
 # --- sidebar -----------------------------------------------------------------
@@ -133,6 +140,8 @@ function Update-Navigation {
     Set-AppColumns
     Set-ItemColumns
     Set-PlanLayout
+    Set-HistoryLayout
+    Set-BackupLayout
     $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
 }

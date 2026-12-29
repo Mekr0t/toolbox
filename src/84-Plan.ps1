@@ -4,7 +4,7 @@
 # $Ui.Plan holds the steps (59-Plan.ps1) and $Ui.PlanSteps the same by key. Only
 # Set-GuiPlan changes them. $Ui.PlanPoint is the choice about the restore point
 # for this plan ($null: as in the settings), $Ui.PlanAgreed the accepted risk,
-# $Ui.PlanAsk an open question, $Ui.PlanFail why there is no restore point.
+# $Ui.PlanAsk an open question (also the one of the Backups page), $Ui.PlanFail why there is no restore point.
 
 $SourceUrl = 'https://cdn.winget.microsoft.com/cache/source.msix'
 $SourceMinutes = 5
@@ -73,6 +73,7 @@ function Close-PlanAsk {
     param([switch] $Remove)
     $ask = $Ui.PlanAsk
     if (-not $ask) { return }
+    if ($Remove -and $ask.Kind -eq 'delete') { Remove-BackupEntry $ask; return }
     if ($Remove) { Set-GuiPlan -Plan @(Remove-PlanSteps -Plan $Ui.Plan -Keys (@($ask.Key) + @($ask.Users | ForEach-Object { Get-PlanKey $_ }))) }
     else { $Ui.PlanAsk = $null; Update-PlanAsk }
     # Back to where the question came from, if that is still there.
@@ -126,6 +127,7 @@ function Update-PlanViews {
     Update-Detail
     Update-PlanAsk
     Update-PlanBar
+    Set-RecordLocks
     if ($Ui.Page -eq 'plan') { Update-PlanPage; Update-PageHeader }
 }
 
@@ -301,14 +303,22 @@ function Set-ButtonLabel {
     [Windows.Automation.AutomationProperties]::SetName($Button, $Name)
 }
 
-function New-LabelButton {
-    param([string] $Text, [string] $Icon, [string] $Tag, [bool] $Primary, [string] $Name = $Text)
+function New-GlyphButton {
+    # The text is a TextBlock, so an underscore in it is no access key.
+    param([string] $Text, [string] $Icon, [string] $Tag, [string] $Name = $Text, [switch] $Primary)
     $button = New-Object Windows.Controls.Button
     $button.SetResourceReference([Windows.FrameworkElement]::StyleProperty, $(if ($Primary) { 'BtnPrimary' } else { 'Btn' }))
     Set-ButtonLabel $button $Text $Icon $(if ($Primary) { 'OnBtn' } else { 'Fg' }) $Name
     $button.FontWeight = 'SemiBold'
-    $button.Margin = '0,8,8,0'
     $button.Tag = $Tag
+    $button
+}
+
+function New-LabelButton {
+    # One of several that may wrap.
+    param([string] $Text, [string] $Icon, [string] $Tag, [bool] $Primary, [string] $Name = $Text)
+    $button = New-GlyphButton $Text $Icon $Tag $Name -Primary:$Primary
+    $button.Margin = '0,8,8,0'
     $button
 }
 
@@ -581,6 +591,11 @@ function Update-PlanAsk {
     $ask = $Ui.PlanAsk
     $Ui.AskBox.Visibility = if ($ask) { 'Visible' } else { 'Collapsed' }
     if (-not $ask) { return }
+    if ($ask.Kind -eq 'delete') {
+        $Ui.PlanAskText.Text = Get-DeleteText $ask
+        $Ui.BtnAskDrop.Content = Get-Text 'Delete'
+        return
+    }
     $users = Get-ShortList (Get-StepNames $ask.Users)
     $Ui.PlanAskText.Text = Get-Text '{1} cannot be installed without {0}.' (Get-EntryName $Ui.PlanSteps[$ask.Key].Item) $users
     $Ui.BtnAskDrop.Content = Get-Text 'Also remove {0}' $users

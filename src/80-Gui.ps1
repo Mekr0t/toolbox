@@ -13,8 +13,8 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'AppsAll', 'SortName', 'SortVersion', 'SortAvailable', 'SortState', 'AppsEmpty', 'DetailPane', 'DetailPanel', 'ChipTweakAll',
     'ChipTweakActive', 'ChipTweakLow', 'ChipTweakAdvanced', 'ChipTweakHigh', 'BtnTweakApply', 'BtnTweakUndo',
     'BtnTweaksNone', 'TweaksCount', 'TweaksEmpty', 'BtnRunScripts', 'BtnScriptsNone', 'ScriptsCount', 'ScriptsEmpty', 'HistoryList',
-    'HistoryEmpty', 'BtnRestore', 'BtnHistoryRefresh', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnDetails',
-    'LogPanel', 'BtnRetry', 'RestartPending', 'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavUpdates',
+    'HistoryEmpty', 'HistoryScroll', 'HistoryCard', 'HistoryNote', 'BtnHistoryOlder', 'BtnHistoryApps', 'LogBox', 'BtnClearLog', 'StatusText', 'Bar', 'BtnDetails',
+    'LogPanel', 'RestartPending', 'Root', 'PageArea', 'PageTitle', 'PageSub', 'NavColumn', 'NavApps', 'NavUpdates',
     'NavTweaks', 'NavScripts', 'NavHistory', 'NavSettings', 'NavAppsText', 'NavUpdatesText', 'NavUpdatesBadge', 'NavTweaksText',
     'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog', 'FootCatalogIcon', 'FootCatalogText', 'FootAdmin',
     'FootAdminText', 'BtnMenu', 'BtnMinimize', 'BtnMaximize', 'MaximizeGlyph', 'BtnWindowClose', 'SettingsScroll', 'SetTheme',
@@ -24,7 +24,10 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'BoxRisk', 'BoxRiskText', 'PlanGroups', 'PlanEmpty', 'BtnPlanPreset', 'BtnPlanApps', 'AskBox', 'PlanAskText', 'BtnAskKeep',
     'BtnAskDrop', 'BarBox', 'PlanButtons', 'BtnPlanClear', 'BtnPlanReview', 'BtnPlanRun', 'StatusBox', 'PlanBox', 'PlanBarTitle',
     'PlanBarText', 'BtnStop', 'BtnShowRun', 'RunBar', 'RunScroll', 'RunWait', 'RunCard', 'RunListBox', 'RunList', 'CloseBox',
-    'CloseText', 'BtnKeepRunning', 'BtnStopClose'
+    'CloseText', 'BtnKeepRunning', 'BtnStopClose',
+    'NavBackups', 'NavBackupsText', 'BackupHead', 'BtnAddPoint', 'BtnAddDrivers', 'BtnAddList', 'BackupScroll',
+    'BackupErrorBox', 'BackupErrorText', 'BackupTweaks', 'BtnBackupOlder', 'BtnSystemRestore', 'BackupPoints', 'BackupFiles',
+    'BackupPane', 'BackupPanel', 'BtnBackupRestore'
 
 $Ui   = @{}
 $Rows = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -100,6 +103,8 @@ function Stop-GuiQuery {
     # nothing else runs.
     Stop-VersionQuery
     Stop-TweakQuery
+    Stop-RecordQuery
+    Stop-FileQuery
     if (-not $Ui.Query) { return }
     Stop-UpdateQuery $Ui.Query
     $Ui.Query = $null
@@ -109,7 +114,7 @@ function Stop-GuiQuery {
 function Register-QueryShutdown {
     param($Window)
     # A close that waits for the end of a run stops nothing yet.
-    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.DetailId = $null })
+    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.RecordsDue = $Ui.FilesDue = $false; $Ui.DetailId = $null })
 }
 
 function Start-GuiPlan {
@@ -210,7 +215,7 @@ function Start-ListImport {
     if ($dialog.ShowDialog($Ui.Window)) { Import-Selection $dialog.FileName }
 }
 
-# --- history tab -------------------------------------------------------------
+# --- shared by the pages -----------------------------------------------------
 
 function New-Text {
     param([string] $Text, [double] $Size = 14, [string] $Colour = 'Fg')
@@ -236,202 +241,14 @@ function Get-KindVerb {
     }
 }
 
-function Get-StatusWord {
-    param([string] $Status)
-    switch ($Status) {
-        'ok'          { Get-Text 'ok' }
-        'done'        { Get-Text 'Done' }          # one key, not two that differ in case
-        'failed'      { Get-Text 'failed' }
-        'running'     { Get-Text 'running' }
-        'pending'     { Get-Text 'pending' }
-        'skipped'     { Get-Text 'skipped' }
-        'cancelled'   { Get-Text 'Cancelled' }
-        'interrupted' { Get-Text 'interrupted' }
-        default       { $Status }
-    }
-}
-
-function Get-CountText {
-    param([int] $Count, [string] $Noun)
-    switch ($Noun) {
-        'app'    { Get-PluralText $Count 'app' 'apps' }
-        'tweak'  { Get-PluralText $Count 'tweak' 'tweaks' }
-        'script' { Get-PluralText $Count 'script' 'scripts' }
-    }
-}
-
-function Get-OperationCountsText {
-    param([hashtable] $Operation)
-    $parts = foreach ($part in (Get-OperationCounts $Operation) -split ', ') {
-        if ($part -match '^(\d+) (app|tweak|script)s?$') { Get-CountText ([int]$Matches[1]) $Matches[2] }
-    }
-    $parts -join ', '
-}
-
-function Get-OperationTitleText {
-    # The file keeps English. A title made by Get-PlanTitle is translated here,
-    # any other one, such as a preset name, is shown as it is.
-    param([string] $Title)
-    if ($Title -match '^(Restore|Retry): (.+)$') {
-        $rest = $Matches[2]
-        if ($Matches[1] -eq 'Restore') { return Get-Text 'Restore: {0}' (Get-OperationTitleText $rest) }
-        return Get-Text 'Retry: {0}' (Get-OperationTitleText $rest)
-    }
-    $kinds = @{ Install = 'install'; Uninstall = 'uninstall'; Update = 'update'; Apply = 'tweak'; Undo = 'untweak'; Run = 'script'; Restore = 'revert' }
-    $pattern = '^(Install|Uninstall|Update|Apply|Undo|Run|Restore) (\d+) (app|tweak|script)s?$'
-    $pieces = $Title -split ', '
-    if (@($pieces | Where-Object { $_ -notmatch $pattern }).Count) { return $Title }
-    $parts = @(foreach ($part in $pieces) {
-        [void]($part -match $pattern)
-        $kind = $kinds[$Matches[1]]
-        $count = [int]$Matches[2]
-        Get-Text '{0}: {1}' (Get-KindVerb $kind) (Get-CountText $count $Matches[3])
-    })
-    $parts -join ', '
-}
-
-function Get-ActionName {
-    # The history keeps the English name; the catalog has the translation.
-    param([hashtable] $Action)
-    $section = switch ($Action.kind) { { $_ -in 'install', 'uninstall', 'update' } { 'apps' } 'script' { 'scripts' } default { 'tweaks' } }
-    $id = [string](Get-ItemProp $Action.item 'id' '')
-    $entry = if ($id -and $Toolbox.Manifest) { @($Toolbox.Manifest[$section]) | Where-Object { $_.id -eq $id } | Select-Object -First 1 }
-    if ($entry -and $TextState.Language -ne 'en') { return Get-ItemText $entry 'name' }
-    [string](Get-ItemProp $Action.item 'name' '?')
-}
-
-function New-HistoryRow {
-    param([hashtable] $Operation)
-    $row = New-Object Windows.Controls.ListBoxItem
-    $row.Tag = $Operation.id
-    $stack = New-Object Windows.Controls.StackPanel
-    $row.Content = $stack
-
-    if ($Operation.unreadable) {
-        [void]$stack.Children.Add((New-Text (Get-Text '{0} - unreadable' $Operation.id)))
-        [void]$stack.Children.Add((New-Text (Get-Text 'The file is kept. {0}' $Operation.reason) 12 'Muted'))
-        $row.IsEnabled = $false
-        return $row
-    }
-
-    $head = New-Object Windows.Controls.DockPanel
-    $state = Get-RestoreState $Operation
-    if ($state) {
-        $word = if ($state -eq 'restored') { Get-Text 'restored' } else { Get-Text 'partly restored' }
-        $marker = New-Text $word 12 $(if ($state -eq 'restored') { 'Ok' } else { 'Amber' })
-        $marker.Margin = '10,2,0,0'
-        [Windows.Controls.DockPanel]::SetDock($marker, 'Right')
-        [void]$head.Children.Add($marker)
-    }
-    $title = New-Text (Get-OperationTitleText $Operation.title)
-    $title.FontWeight = 'SemiBold'
-    [void]$head.Children.Add($title)
-    [void]$stack.Children.Add($head)
-
-    $info = '{0}   |   {1}   |   {2}' -f (Get-OperationTime $Operation), (Get-OperationCountsText $Operation),
-        (Get-StatusWord (Get-OperationStatus $Operation))
-    [void]$stack.Children.Add((New-Text $info 13 'Muted'))
-
-    $list = New-Object Windows.Controls.StackPanel
-    $list.Margin = '18,4,0,0'
-    $colours = @{ ok = 'Ok'; failed = 'Red'; running = 'Amber' }
-    foreach ($action in @($Operation.actions)) {
-        $line = New-Object Windows.Controls.DockPanel
-        $line.Background = [Windows.Media.Brushes]::Transparent
-        $words = @(if ($action.reason -eq 'installed') { Get-Text 'already installed' } else { Get-StatusWord ([string]$action.status) })
-        if ($action.restored) { $words += Get-Text 'restored' }
-        if ($action.reboot) { $words += Get-Text 'restart needed' }
-        $colour = $colours[[string]$action.status]
-        if (-not $colour) { $colour = 'Muted' }
-        $tag = New-Text ($words -join ', ') 12 $colour
-        $tag.Margin = '10,1,0,0'
-        [Windows.Controls.DockPanel]::SetDock($tag, 'Right')
-        [void]$line.Children.Add($tag)
-        $label = '{0}: {1}' -f (Get-KindVerb ([string]$action.kind)), (Get-ActionName $action)
-        if ($action.versionBefore -and $action.versionAfter) {
-            $label += '  ({0} {1} {2})' -f $action.versionBefore, [char]0x2192, $action.versionAfter
-        }
-        $text = New-Text $label 13
-        [void]$line.Children.Add($text)
-        if ($action.error) { $line.ToolTip = [string]$action.error }
-        [void]$list.Children.Add($line)
-    }
-    $expander = New-Object Windows.Controls.Expander
-    $expander.SetResourceReference([Windows.FrameworkElement]::StyleProperty, 'PlainExpander')
-    $expander.Header = Get-Text 'Actions'
-    $expander.IsExpanded = $false
-    $expander.FontSize = 12
-    $expander.Margin = '0,6,0,0'
-    $expander.Content = $list
-    [void]$stack.Children.Add($expander)
-    $row
-}
-
-function Update-HistoryList {
-    $selected = if ($Ui.HistoryList.SelectedItem) { $Ui.HistoryList.SelectedItem.Tag }
-    $open = @{}
-    foreach ($row in $Ui.HistoryList.Items) {
-        if (@($row.Content.Children).Count -gt 2 -and $row.Content.Children[2].IsExpanded) { $open[[string]$row.Tag] = $true }
-    }
-    $scroll = if ($Ui.HistoryList.Template) { $Ui.HistoryList.Template.FindName('Scroll', $Ui.HistoryList) }
-    $offset = if ($scroll) { $scroll.VerticalOffset }
-    $Ui.HistoryList.Items.Clear()
-    $Ui.Retryable = @{}
-    foreach ($operation in @(Get-OperationList)) {
-        if (@(Get-RetryActions $operation).Count) { $Ui.Retryable[$operation.id] = $true }
-        $row = New-HistoryRow $operation
-        [void]$Ui.HistoryList.Items.Add($row)
-        if ($row.IsEnabled -and $row.Tag -eq $selected) { $row.IsSelected = $true }
-        if ($open[[string]$row.Tag]) { $row.Content.Children[2].IsExpanded = $true }
-    }
-    if ($offset) { $scroll.ScrollToVerticalOffset($offset) }
-    $Ui.HistoryEmpty.Visibility = if ($Ui.HistoryList.Items.Count) { 'Collapsed' } else { 'Visible' }
-    Update-RetryButton
-}
-
-function Update-RetryButton {
-    if (-not $Ui.BtnRetry) { return }
-    $row = $Ui.HistoryList.SelectedItem
-    $Ui.BtnRetry.IsEnabled = [bool](-not $Ui.Running -and $row -and $Ui.Retryable[[string]$row.Tag])
-}
-
-function Start-HistoryRetry {
-    $row = $Ui.HistoryList.SelectedItem
-    if (-not $row -or -not $Ui.Retryable[[string]$row.Tag]) { Add-LogLine 'warn' 'Select an operation with something to retry.'; return }
-    try { $operation = Read-Operation $row.Tag }
-    catch { Add-LogLine 'err' "Cannot read $($row.Tag): $($_.Exception.Message)"; return }
-    Start-GuiPlan -Parameters @{ Retry = @{ Id = $operation.id } } -Apps (Get-OperationApps $operation)
-}
-
-function Get-OperationApps {
-    param([hashtable] $Operation)
-    @($Operation.actions | Where-Object { $_.kind -in 'install', 'uninstall', 'update' } | ForEach-Object { $_.item })
-}
-
-function Start-HistoryRestore {
-    $row = $Ui.HistoryList.SelectedItem
-    if (-not $row -or -not $row.IsEnabled) { Add-LogLine 'warn' 'Select an operation first.'; return }
-    try { $operation = Read-Operation $row.Tag }
-    catch { Add-LogLine 'err' "Cannot read $($row.Tag): $($_.Exception.Message)"; return }
-
-    $summary = Get-RestoreSummary $operation
-    $answer = [Windows.MessageBox]::Show($Ui.Window, $summary.Text, (Get-Text 'Restore'), $summary.Buttons,
-        $(if ($summary.Count) { 'Question' } else { 'Information' }), $summary.Default)
-    if (-not $summary.Count -or "$answer" -in 'Cancel', 'None') { return }
-    $withApps = "$answer" -eq 'Yes'
-    Start-GuiPlan -Parameters @{ Restore = @{ Id = $operation.id; Apps = $withApps } } `
-        -Apps $(if ($withApps) { Get-OperationApps $operation })
-}
-
 function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
     foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnUpdate', 'BtnUpdateAll', 'BtnTweakApply', 'BtnTweakUndo',
-                      'BtnRunScripts', 'BtnLists', 'BtnRestore', 'BtnHistoryRefresh', 'BtnPlanPreset') {
+                      'BtnRunScripts', 'BtnLists', 'BtnPlanPreset') {
         $Ui[$name].IsEnabled = -not $Busy
     }
     Update-PlanViews
-    Update-RetryButton
     if (-not $Busy) { Set-StatusBar '' }
 }
 
@@ -481,6 +298,7 @@ function New-ToolboxWindow {
     $Ui.AppLayout = 'full'
     $Ui.Plan = @()
     $Ui.PlanSteps = @{}
+    Reset-Records
     Update-CategoryList
     Update-SortHeaders
 
@@ -488,6 +306,8 @@ function New-ToolboxWindow {
     Register-PlanEvents      # its Esc comes before that of the detail panel
     Register-DetailEvents
     Register-RunEvents       # its question comes before the window saves its size and closes
+    Register-HistoryEvents
+    Register-BackupEvents
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
@@ -508,11 +328,7 @@ function Clear-Log {
 }
 
 function Register-GuiEvents {
-    $Ui.BtnRestore.Add_Click({        Start-HistoryRestore })
-    $Ui.BtnHistoryRefresh.Add_Click({ Update-HistoryList })
-    $Ui.BtnRetry.Add_Click({          Start-HistoryRetry })
-    $Ui.HistoryList.Add_SelectionChanged({ Update-RetryButton })
-    $Ui.BtnClearLog.Add_Click({       Clear-Log })
+    $Ui.BtnClearLog.Add_Click({ Clear-Log })
 }
 
 function Show-Toolbox {
@@ -537,6 +353,7 @@ function Show-Toolbox {
             $Ui.NeedsScan = $false
             $found = Sync-InstalledMarkers
             Sync-GuiPlan
+            $Ui.RecordsDue = $Ui.RecordsLook = $true
             # The taskbar asks for the icon while the window is still busy starting,
             # and again when a tweak has restarted Explorer. Offer it once more.
             $Ui.Window.Icon = New-WindowIcon (Resolve-Theme $Settings['theme'])
@@ -550,6 +367,8 @@ function Show-Toolbox {
         Step-CatalogCheck
         Step-LocalIcons
         Step-PlanCheck
+        Step-RecordQuery
+        Step-FileQuery
 
         if ($Ui.Running) { Step-Run }
     })

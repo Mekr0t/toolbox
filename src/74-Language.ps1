@@ -72,7 +72,7 @@ function Set-WindowLanguage {
     Update-PlanViews
     Update-RunPage
     Update-CloseAsk
-    if ($Ui.HistoryList.Items.Count) { Update-HistoryList }
+    Update-RecordPages
     if ($Ui.StatusText) { $Ui.StatusText.Text = Convert-StatusText $Ui.Status }
 }
 

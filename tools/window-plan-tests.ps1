@@ -57,12 +57,13 @@ function Get-RemoveButton {
 
 function Complete-FakeRun {
     # The end of a run as the heartbeat sees it.
-    param([bool] $Started, [string] $Status = 'Done', [string] $PointError)
+    param([bool] $Started, [string] $Status = 'Done', [string] $PointError, [string] $Id)
+    $Sync.OperationId = $Id
     $Sync.Started = $Started; $Sync.Status = $Status; $Sync.Busy = $false
     $Sync.RestorePoint = if ($PointError) { 'failed' } else { '' }
     $Sync.RestorePointError = $PointError
     Complete-GuiRun
-    $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''
+    $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''; $Sync.OperationId = ''
 }
 
 Check 'window-plan: buttons over the lists add to the plan, clear their ticks and start nothing' {
@@ -483,8 +484,12 @@ Check 'window-plan: a run gets the ordered plan, locks it, and empties it when i
     # Over: the plan is empty, History has the new operation and the page stays.
     $op = New-Operation -Kind 'run' -Title 'x' -Plan $mock.steps
     $op.status = 'done'; Save-Operation $op
-    Complete-FakeRun $true
-    if ($Ui.Plan.Count -or $Ui.Page -ne 'plan' -or $Ui.HistoryList.Items[0].Tag -ne $op.id -or $Ui.StatusBox.Visibility -ne 'Visible') { throw 'the end' }
+    Complete-FakeRun $true -Id $op.id
+    if ($Ui.Plan.Count -or $Ui.Page -ne 'plan' -or $Ui.StatusBox.Visibility -ne 'Visible') { throw 'the end' }
+    Open-HistoryRow $op.id
+    Show-Page 'history'
+    Wait-Records
+    if ($Ui.Page -ne 'history' -or -not $Ui.HistoryRows[$op.id].Detail) { throw 'not in the history' }
     if ((Get-ListRow 'beta').Cb.Tag['update'] -or -not $Ui.QueryDue) { throw 'a stale update marker' }
     # On another page the user is left alone.
     Add-GuiSteps (New-ActionSteps 'script' (Get-ListRow 's1' 'scripts').Cb.Tag)

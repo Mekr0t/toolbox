@@ -455,9 +455,14 @@ Every run is recorded as one operation in
 there before it is changed, so a run that was cut off can be restored too. Dry
 runs record nothing, and only one operation runs at a time.
 
-The **History** page lists them, newest first. **Restore selected** puts back the
-registry values, services (including delayed start), scheduled tasks, power plan
-and hibernation from before that run. Headless:
+The **History** page lists them, newest first, with what each did and what can
+still be undone; a row opens into its steps. The window compares the runs with the
+PC in the background, so the numbers appear a moment later. **Undo** opens the
+run on the **Backups** page, where you pick the tweaks to put back: registry
+values, services (including delayed start), scheduled tasks, power plan and
+hibernation from before that run. **Uninstall** and **Install again** put the apps
+of the run into the change plan. Only the newest 50 are read, **Show older** adds
+more. Headless:
 
 ```powershell
 $env:TOOLBOX_HISTORY='1'; irm https://tools.you.dev | iex
@@ -474,13 +479,27 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 * Apps stay unless you ask. With them, only apps that were not detected before
   the run and were detected after it are uninstalled, and apps the run removed
   are reinstalled. Removed Store apps have to come from the Microsoft Store.
-  If only apps are left, a restore without them says so and changes nothing. In
-  the window, Enter picks "settings only".
+  If only apps are left, a restore without them says so and changes nothing.
 * Scripts cannot be restored.
 * Per-user (`HKCU`) settings can only be restored by the account that made them.
-* Files that cannot be read are listed as such and never deleted.
+* Files that cannot be read are listed as such and only deleted when you ask.
 * Every action also records how long it took, the source it used, its exit code
   and, when it failed, the reason. The listing shows the cause of a failure.
+
+## Backups
+
+The **Backups** page shows what you can go back to:
+
+* the state of tweaks before each run. Deleting one also removes it from History;
+  **Undo** on the System tweaks page still works;
+* the restore points of Windows. Windows itself restores them, Toolbox only opens
+  its tool;
+* the drivers and app lists that the two export scripts saved in your profile.
+  **Install again** plans the apps of a list that the catalog has and the PC does
+  not. A deleted one goes to the Recycle Bin.
+
+The buttons at the top add a restore point, the drivers or an app list to the
+change plan.
 
 ## Updates
 
@@ -510,11 +529,11 @@ ignored, with a message.
 
 ## Retry and restart
 
-**Retry failed** on the History page (or `TOOLBOX_RETRY`) runs what failed or was
+**Retry** on the History page (or `TOOLBOX_RETRY`) runs what failed or was
 never reached in an operation, after a cancel or a crash too, as a new operation
 `Retry: <title>`. It uses the current catalog entries; one that is gone counts as
 failed. `last` is the newest run with something to retry that no retry has taken
-over yet. Restores are repeated with **Restore selected** instead.
+over yet. Restores are repeated with **Undo** instead.
 
 When an installer says that a restart is needed to finish, the run ends by naming
 those apps. The window also shows **Restart pending** while Windows itself is
@@ -802,8 +821,8 @@ and close then. Signing out or shutting down Windows is not held up.
 
 ## The window
 
-The sidebar leads to Apps, System tweaks, Scripts, History and Settings; it
-collapses to icons below 1100 px, or with the menu button. Settings holds the
+The sidebar leads to Apps, System tweaks, Scripts, History, Backups and
+Settings; it collapses to icons below 1100 px, or with the menu button. Settings holds the
 theme (dark, light or the Windows one), the language (English or Slovak, changed
 without a restart), the start screen, compact lists, whether a plan starts with a
 restore point and asks about a higher risk, a catalog connection check
@@ -851,6 +870,8 @@ the load order:
 | `83-Detail.ps1` | the app detail panel and its background queries |
 | `84-Plan.ps1` | the plan page, the plan check, the bar and the start of a run |
 | `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
+| `86-History.ps1` | the History page, and the records it shares with Backups |
+| `87-Backups.ps1` | the Backups page: lists, restore panel, deleting |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -890,7 +911,7 @@ The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `backups`, `release`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
-`window-plan`, `window-run`)
+`window-plan`, `window-run`, `window-history`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
