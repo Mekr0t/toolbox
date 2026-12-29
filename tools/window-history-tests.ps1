@@ -216,8 +216,8 @@ Check 'window-history: only the newest 50 are read, older ones on request, and a
     Get-ChildItem $Toolbox.HistoryDir | Remove-Item
     Show-LoadedPage 'history'
     if ($Ui.HistoryEmpty.Visibility -ne 'Visible' -or $Ui.HistoryScroll.Visibility -ne 'Collapsed') { throw 'empty' }
-    Invoke-Click $Ui.BtnHistoryApps
-    $Ui.Page -eq 'apps'
+    Invoke-Click $Ui.BtnHistoryPresets
+    $Ui.Page -eq 'presets'
 }
 
 Check 'window-history: only what may have changed is looked at again, and never beside a run' {

@@ -36,8 +36,8 @@ function Read-SavedSettings {
 Check 'window: the sidebar shows the right page and marks it' {
     $Toolbox = New-ShownWindow
     $window = New-TestWindow
-    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings', 'Updates', 'Change plan', 'Running the plan', 'Backups'
-    foreach ($index in 4, 2, 0, 5, 8, 3, 1) {
+    $titles = 'Apps', 'System tweaks', 'Scripts', 'History', 'Settings', 'Updates', 'Change plan', 'Running the plan', 'Backups', 'Presets'
+    foreach ($index in 4, 2, 0, 5, 9, 8, 3, 1) {
         $Ui[(Get-NavName $PageNames[$index])].IsChecked = $true
         $marked = @($PageNames | Where-Object { $Ui[(Get-NavName $_)].IsChecked })
         if ($Ui.Tabs.SelectedIndex -ne $index -or $marked.Count -ne 1) { throw "nav $index : $($Ui.Tabs.SelectedIndex) $marked" }
@@ -353,7 +353,7 @@ function Find-LayoutProblems {
                     -not (Test-TrimAllowed $node)) { $problems += "$name is trimmed" }
                 if ($seen.Left -lt -1 -or $seen.Top -lt -1 -or $seen.Right -gt $root.ActualWidth + 1 -or
                     $seen.Bottom -gt $root.ActualHeight + 1) { $problems += "$name is outside the window" }
-                if (-not $item.Inside -and $node.Name -ne 'SearchHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
+                if (-not $item.Inside -and $node.Name -notin 'SearchHint', 'EditNameHint', 'EditFilterHint') { [void]$all.Add(@{ Name = $name; Box = $seen }) }
             }
         }
         $inside = $item.Inside -or $control
@@ -383,7 +383,7 @@ Check 'window: screen readers reach the content of every page' {
     $window = New-TestWindow
     $peer = [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($Ui.Tabs)
     $page = 0
-    foreach ($wanted in 'BtnInstall', 'ChipTweakAll', 'ScriptsCount', 'BtnHistoryApps', 'SetLanguage', 'BtnUpdateAll') {
+    foreach ($wanted in 'BtnInstall', 'ChipTweakAll', 'ScriptsCount', 'BtnHistoryPresets', 'SetLanguage', 'BtnUpdateAll') {
         $Ui.Tabs.SelectedIndex = $page++
         Save-WindowImage $window 1280 800 (Join-Path $Toolbox.DataDir 'peer.png')   # lays it out
         $ids = @(Find-AutomationIds $peer)

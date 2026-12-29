@@ -190,4 +190,5 @@ function Step-LocalIcons {
         if ($row.IconSource -ceq $source) { Set-IconHost $row.Icon $row.Cb.Tag 28 }
     }
     if ($Ui.DetailId -and [string](Get-DetailApp)['iconSource'] -ceq $source) { Update-Detail }
+    Update-PresetIcons $source
 }

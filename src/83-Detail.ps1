@@ -94,6 +94,7 @@ function Update-TweakList {
     Update-Filter
     Update-Counts
     Update-PageHeader
+    Update-PresetPages
 }
 
 function Stop-TweakQuery {

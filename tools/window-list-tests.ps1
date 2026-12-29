@@ -544,27 +544,25 @@ Check 'window-lists: compact rows are short and have no descriptions' {
     (Get-ListRow 'alpha').Root.ActualHeight -ge 50
 }
 
-Check 'window-lists: the menu plans a preset and keeps import and export' {
+Check 'window-lists: the menu opens the presets and keeps import and export' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
     (Get-ListRow 'gamma').Cb.IsChecked = $true
     $menu = New-ListMenu
     $said = @($menu.Items | ForEach-Object { if ($_ -is [Windows.Controls.Separator]) { '-' } else { $_.Header } }) -join ','
-    if ($said -ne 'My preset,-,Import...,Export...') { throw $said }
+    if ($said -ne 'Presets...,Import...,Export...') { throw $said }
     $menu.Items[0].RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.MenuItem]::ClickEvent)))
-    # Alpha is installed. The ticks have nothing to do with it.
-    $ticked = @(foreach ($kind in 'apps', 'tweaks', 'scripts') { Get-Checked $kind | ForEach-Object { $_.id } }) -join ' '
-    if ((Get-StepText $Ui.Plan) -ne 'tweak:t2 script:s1' -or $ticked -ne 'gamma') { throw "$(Get-StepText $Ui.Plan) / $ticked" }
+    if ($Ui.Page -ne 'presets' -or $Ui.Plan.Count) { throw 'presets' }
     $mock = @{}
     function Start-ListImport { $mock.did += 'i' }
     function Start-ListExport { $mock.did += 'e' }
-    foreach ($item in $menu.Items[2], $menu.Items[3]) {
+    foreach ($item in $menu.Items[1], $menu.Items[2]) {
         $item.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.MenuItem]::ClickEvent)))
     }
     Set-Busy $true
     $disabled = -not $Ui.BtnLists.IsEnabled
     Set-Busy $false
-    $disabled -and $mock.did -eq 'ie' -and (Get-LogText) -match "'My preset': 2 added to the plan, 1 already in place"
+    $disabled -and $mock.did -eq 'ie'
 }
 
 Check 'window-lists: language and theme switch keep ticks, order, filters, the panel and open rows' {

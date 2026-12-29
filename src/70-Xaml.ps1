@@ -108,6 +108,12 @@ $XamlFrame = @'
               </StackPanel>
             </RadioButton>
             <Rectangle Height="1" Margin="6,6,6,8" Fill="{DynamicResource Line}"/>
+            <RadioButton x:Name="NavPresets" Style="{StaticResource Nav}" AutomationProperties.Name="Presets">
+              <StackPanel Orientation="Horizontal">
+                <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@box-multiple@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
+                <TextBlock x:Name="NavPresetsText" Text="Presets" VerticalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
             <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" AutomationProperties.Name="History">
               <StackPanel Orientation="Horizontal">
                 <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@history@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
@@ -185,6 +191,26 @@ $XamlFrame = @'
               <Button x:Name="BtnAddPoint" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
               <Button x:Name="BtnAddDrivers" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
               <Button x:Name="BtnAddList" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold" Margin="0"/>
+            </StackPanel>
+            <StackPanel x:Name="PresetHead" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom" Visibility="Collapsed">
+              <Button x:Name="BtnPresetImport" Style="{StaticResource Btn}" FontWeight="SemiBold" ToolTip="A saved list opens as a new preset. Nothing is run." AutomationProperties.Name="Import">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@save@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                  <TextBlock Text="Import" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="BtnPresetPc" Style="{StaticResource Btn}" FontWeight="SemiBold" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Create from this PC">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@desktop@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                  <TextBlock Text="Create from this PC" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="BtnPresetNew" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0" AutomationProperties.Name="New">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@add@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                  <TextBlock Text="New" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
             </StackPanel>
             <StackPanel>
               <TextBlock x:Name="PageTitle" FontSize="26" FontWeight="SemiBold"/>
@@ -347,11 +373,11 @@ $XamlPages = @'
                   <TextBlock Text="You have not run anything yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6"/>
                   <TextBlock Text="After the first plan you will find here what changed, what failed and what can be undone." MaxWidth="460"
                              TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}"/>
-                  <Button x:Name="BtnHistoryApps" Style="{StaticResource BtnPrimary}" Margin="0,20,0,0" HorizontalAlignment="Center"
-                          AutomationProperties.Name="Browse apps">
+                  <Button x:Name="BtnHistoryPresets" Style="{StaticResource BtnPrimary}" Margin="0,20,0,0" HorizontalAlignment="Center"
+                          AutomationProperties.Name="Set up this PC">
                     <StackPanel Orientation="Horizontal">
-                      <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@apps@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
-                      <TextBlock Text="Browse apps" VerticalAlignment="Center"/>
+                      <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@desktop@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
+                      <TextBlock Text="Set up this PC" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
                 </StackPanel>
@@ -636,6 +662,116 @@ $XamlPages = @'
                     </Border>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                       <StackPanel x:Name="BackupPanel" Margin="22,20,16,16"/>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </Grid>
+            </TabItem>
+
+            <TabItem x:Uid="fixed" Header="presets" Focusable="False" AutomationProperties.Name="Presets">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ScrollViewer x:Name="PresetScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                              FocusVisualStyle="{x:Null}">
+                  <StackPanel Margin="28,0,2,4">
+                    <Border x:Name="PresetErrorBox" Style="{StaticResource CardBox}" BorderBrush="{DynamicResource Amber}" Padding="18,12"
+                            Margin="0,0,14,14" Visibility="Collapsed">
+                      <DockPanel>
+                        <Viewbox DockPanel.Dock="Left" Width="20" Height="20" Margin="0,0,14,0" VerticalAlignment="Top">
+                          <Canvas Width="20" Height="20"><Path Data="@warning@" Fill="{DynamicResource Amber}"/></Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="PresetErrorText" x:Uid="fixed" TextWrapping="Wrap"/>
+                      </DockPanel>
+                    </Border>
+                    <Grid x:Name="PresetGrid"/>
+                  </StackPanel>
+                </ScrollViewer>
+                <StackPanel x:Name="PresetEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="28,0,28,60"
+                            Visibility="Collapsed">
+                  <Viewbox Width="44" Height="44"><Canvas Width="20" Height="20"><Path Data="@box-multiple@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+                  <TextBlock Text="There are no presets yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6"/>
+                  <TextBlock Text="Make one from this PC, pick the items yourself, or import a saved list." MaxWidth="460"
+                             TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                </StackPanel>
+                <Border x:Name="PresetPane" Grid.Column="1" Width="330" HorizontalAlignment="Right" Visibility="Collapsed"
+                        Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1,1,0,0">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="22,14,22,16">
+                      <StackPanel>
+                        <TextBlock x:Name="PresetAddNote" x:Uid="fixed" Style="{StaticResource RowSub}" Margin="0,0,0,8"/>
+                        <Button x:Name="BtnPresetAdd" Content="Add to plan" Style="{StaticResource BtnPrimary}" Height="38" Margin="0,0,0,8"/>
+                        <UniformGrid x:Name="PresetMore" Rows="1" Margin="-3,0"/>
+                      </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                      <StackPanel x:Name="PresetPanel" Margin="22,18,16,12"/>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+              </Grid>
+            </TabItem>
+
+            <TabItem x:Uid="fixed" Header="preset-edit" Focusable="False" AutomationProperties.Name="Presets">
+              <Grid Margin="28,0,28,20">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+                <DockPanel Margin="0,0,18,0">
+                  <TextBlock DockPanel.Dock="Top" Text="Name" Style="{StaticResource RowSub}" Margin="0,0,0,5"/>
+                  <Grid DockPanel.Dock="Top">
+                    <TextBox x:Name="EditName" MaxLength="60" FontSize="14" Padding="10,0" AutomationProperties.Name="Name"/>
+                    <TextBlock x:Name="EditNameHint" Text="For example Home PC" Foreground="{DynamicResource Muted}" Margin="13,0,6,0"
+                               VerticalAlignment="Center" IsHitTestVisible="False"/>
+                  </Grid>
+                  <TextBlock x:Name="EditNameNote" DockPanel.Dock="Top" Text="Another preset already has this name." FontSize="13"
+                             Foreground="{DynamicResource Amber}" TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed"/>
+                  <WrapPanel DockPanel.Dock="Top" Margin="0,8,0,8">
+                    <RadioButton x:Name="EditTabApps" x:Uid="fixed" Tag="apps" GroupName="edittabs" Style="{StaticResource Chip}" Margin="0,6,6,0" IsChecked="True"/>
+                    <RadioButton x:Name="EditTabTweaks" x:Uid="fixed" Tag="tweaks" GroupName="edittabs" Style="{StaticResource Chip}" Margin="0,6,6,0"/>
+                    <RadioButton x:Name="EditTabScripts" x:Uid="fixed" Tag="scripts" GroupName="edittabs" Style="{StaticResource Chip}" Margin="0,6,6,0"/>
+                    <Grid Width="176" Margin="0,6,0,0">
+                      <TextBox x:Name="EditFilter" Height="34" Padding="30,0,8,0" AutomationProperties.Name="Filter (Ctrl+F)"/>
+                      <Viewbox Width="14" Height="14" HorizontalAlignment="Left" Margin="11,0,0,0" IsHitTestVisible="False">
+                        <Canvas Width="20" Height="20"><Path Data="@search@" Fill="{DynamicResource Muted}"/></Canvas>
+                      </Viewbox>
+                      <TextBlock x:Name="EditFilterHint" Text="Filter (Ctrl+F)" FontSize="13" Foreground="{DynamicResource Muted}"
+                                 Margin="33,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    </Grid>
+                  </WrapPanel>
+                  <Border Style="{StaticResource CardBox}" Margin="0">
+                    <Grid>
+                      <ScrollViewer x:Name="EditScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel x:Name="EditRows"/>
+                      </ScrollViewer>
+                      <TextBlock x:Name="EditNone" x:Uid="fixed" Margin="18,14" VerticalAlignment="Top" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                    </Grid>
+                  </Border>
+                </DockPanel>
+                <Border Grid.Column="1" Style="{StaticResource CardBox}" Margin="0">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="18,15,18,8">
+                      <TextBlock Text="Contents" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="EditSum" x:Uid="fixed" Style="{StaticResource RowSub}"/>
+                    </StackPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,12,18,16">
+                      <StackPanel>
+                        <TextBlock Text="Saved on this PC. Use Export to take it to another." Style="{StaticResource RowSub}"/>
+                        <TextBlock x:Name="EditReason" x:Uid="fixed" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <Button x:Name="BtnEditSave" Style="{StaticResource BtnPrimary}" FontWeight="SemiBold" Height="36" Margin="0,10,0,8" AutomationProperties.Name="Save preset">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@save@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
+                  <TextBlock Text="Save preset" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+                        <Button x:Name="BtnEditCancel" Style="{StaticResource Btn}" FontWeight="SemiBold" Height="36" Margin="0" AutomationProperties.Name="Cancel">
+                <StackPanel Orientation="Horizontal">
+                  <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@dismiss@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                  <TextBlock Text="Cancel" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+                      </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                      <StackPanel x:Name="EditChosen" Margin="18,0,8,8"/>
                     </ScrollViewer>
                   </DockPanel>
                 </Border>

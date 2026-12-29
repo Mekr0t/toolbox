@@ -1050,6 +1050,7 @@ function Update-AppList {
     Update-Counts
     Update-Detail
     Update-Badge
+    Update-PresetPages
 }
 
 function Update-Badge {
@@ -1074,35 +1075,20 @@ function Add-ListToPlan {
     Show-Page 'plan'
 }
 
-function Select-Preset {
-    param([int] $Index)
-    $presets = @($Toolbox.Manifest.presets | Where-Object { $_ })
-    if ($Index -lt 0 -or $Index -ge $presets.Count) { return }
-    $preset = $presets[$Index]
-    Add-ListToPlan -List $preset -Name (Get-ItemProp $preset 'name' (Get-ItemProp $preset 'id' '?')) -Shown (Get-EntryName $preset)
-}
-
 function New-ListMenu {
-    # Every preset, then Import and Export.
+    # The page of the presets, then Import and Export.
     $menu = New-Object Windows.Controls.ContextMenu
-    $presets = @($Toolbox.Manifest.presets | Where-Object { $_ })
-    for ($i = 0; $i -lt $presets.Count; $i++) {
-        $item = New-Object Windows.Controls.MenuItem
-        $name = Get-EntryName $presets[$i]
-        $item.Header = $name -replace '_', '__'   # not an access key
-        [Windows.Automation.AutomationProperties]::SetName($item, $name)
-        $item.Tag = $i
-        $item.Add_Click({ param($source) Select-Preset $source.Tag })
-        [void]$menu.Items.Add($item)
-    }
-    if ($presets.Count) { [void]$menu.Items.Add((New-Object Windows.Controls.Separator)) }
-    foreach ($entry in @(@('import', (Get-Text 'Import...'), (Get-Text 'Adds what a saved list names to the plan. Nothing runs yet.')),
+    foreach ($entry in @(@('presets', (Get-Text 'Presets...'), (Get-Text 'Ready-made sets of apps and tweaks')),
+                         @('import', (Get-Text 'Import...'), (Get-Text 'Adds what a saved list names to the plan. Nothing runs yet.')),
                          @('export', (Get-Text 'Export...'), (Get-Text 'Saves what is ticked as a list, or the plan when nothing is ticked.')))) {
         $item = New-Object Windows.Controls.MenuItem
         $item.Tag = $entry[0]
         $item.Header = $entry[1]
         $item.ToolTip = $entry[2]
-        $item.Add_Click({ param($source) if ($source.Tag -eq 'import') { Start-ListImport } else { Start-ListExport } })
+        $item.Add_Click({
+            param($source)
+            switch ($source.Tag) { 'presets' { Show-Page 'presets' } 'import' { Start-ListImport } 'export' { Start-ListExport } }
+        })
         [void]$menu.Items.Add($item)
     }
     $menu.Resources = $Ui.Window.Resources
@@ -1110,9 +1096,8 @@ function New-ListMenu {
 }
 
 function Show-ListMenu {
-    param($Target = $Ui.BtnLists)
     $menu = New-ListMenu
-    $menu.PlacementTarget = $Target
+    $menu.PlacementTarget = $Ui.BtnLists
     $menu.Placement = 'Bottom'
     $menu.IsOpen = $true
 }
