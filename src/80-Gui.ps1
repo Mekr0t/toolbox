@@ -45,6 +45,7 @@ function Sync-InstalledMarkers {
         the window is up (so startup stays instant) and again after every plan,
         because installing something is exactly what makes the markers stale. #>
     $summary = Update-InstalledState
+    Set-RowIcons -Changed
     Update-AppList
     Update-PageHeader
     $summary
@@ -523,6 +524,7 @@ function Show-Toolbox {
         Step-TweakQuery
         Step-VersionQuery
         Step-CatalogCheck
+        Step-LocalIcons
 
         if ($Ui.Running) {
             $Ui.Bar.Value = $Sync.Progress

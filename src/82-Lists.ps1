@@ -108,25 +108,30 @@ function Get-IconImage {
         $all = if ($Toolbox.Manifest) { Get-ItemProp $Toolbox.Manifest 'icons' $null }
         $data = if ($all -is [hashtable]) { $all[$Id] }
         if ($data -is [string] -and $data.Length -le 44000) {
-            $bytes = [Convert]::FromBase64String($data)
-            # The size is in the header: a huge picture is never decoded.
-            if ($bytes.Length -gt 24 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and
-                $bytes[16] -eq 0 -and $bytes[17] -eq 0 -and $bytes[18] -le 1 -and
-                $bytes[20] -eq 0 -and $bytes[21] -eq 0 -and $bytes[22] -le 1) {
-                $stream = [IO.MemoryStream]::new($bytes)
-                $bitmap = [Windows.Media.Imaging.BitmapImage]::new()
-                $bitmap.BeginInit()
-                $bitmap.CacheOption = 'OnLoad'
-                $bitmap.StreamSource = $stream
-                $bitmap.EndInit()
-                $bitmap.Freeze()
-                $stream.Dispose()
-                $image = $bitmap
-            }
+            $image = ConvertTo-PngImage ([Convert]::FromBase64String($data))
         }
     } catch { $image = $null }
     $Ui.Icons[$Id] = $image
     $image
+}
+
+function ConvertTo-PngImage {
+    # -> a frozen bitmap, or nothing. The size is in the header: a huge picture
+    # is never decoded.
+    param([byte[]] $Bytes)
+    if ($Bytes.Length -gt 24 -and $Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and
+        $Bytes[16] -eq 0 -and $Bytes[17] -eq 0 -and $Bytes[18] -le 1 -and
+        $Bytes[20] -eq 0 -and $Bytes[21] -eq 0 -and $Bytes[22] -le 1) {
+        $stream = [IO.MemoryStream]::new($Bytes)
+        $bitmap = [Windows.Media.Imaging.BitmapImage]::new()
+        $bitmap.BeginInit()
+        $bitmap.CacheOption = 'OnLoad'
+        $bitmap.StreamSource = $stream
+        $bitmap.EndInit()
+        $bitmap.Freeze()
+        $stream.Dispose()
+        $bitmap
+    }
 }
 
 function Get-Initials {
@@ -140,7 +145,7 @@ function Set-IconHost {
     param($Border, [hashtable] $Item, [double] $Size)
     $Border.Width = $Size
     $Border.Height = $Size
-    $image = Get-IconImage ([string]$Item['id'])
+    $image = Get-ItemIconImage $Item
     if ($image) {
         $picture = $Border.Child
         if ($picture -isnot [Windows.Controls.Image]) {
@@ -241,7 +246,7 @@ function Build-AppList {
             Cb = $cells[0]; Root = $root; Grid = $root.Child; Name = $cells[1]; Icon = $dock.Children[0]
             Title = $dock.Children[1].Children[0]; Desc = $dock.Children[1].Children[1]
             Version = $cells[2]; Available = $cells[3]; StateIcon = $state.Children[0].Child.Children[0]; State = $state.Children[1]
-            Haystack = $null; Id = [string]$item['id']
+            Haystack = $null; Id = [string]$item['id']; IconSource = ''
         }
         $row.Cb.Tag = $item
         $row.Name.Tag = $row.Id
@@ -255,8 +260,15 @@ function Build-AppList {
 }
 
 function Set-RowIcons {
-    # Once the window is up, so that decoding does not hold it back.
-    foreach ($row in $Rows['apps']) { Set-IconHost $row.Icon $row.Cb.Tag 28 }
+    # Once the window is up, so that decoding does not hold it back. With
+    # -Changed only the rows whose local icon source moved since.
+    param([switch] $Changed)
+    foreach ($row in $Rows['apps']) {
+        $source = [string]$row.Cb.Tag['iconSource']
+        if ($Changed -and $source -ceq $row.IconSource) { continue }
+        Set-IconHost $row.Icon $row.Cb.Tag 28
+        $row.IconSource = $source
+    }
 }
 
 function New-GroupCard {

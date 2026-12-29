@@ -759,3 +759,118 @@ Check 'window-lists: entries and categories follow the alphabet of the language,
     & $expect 'Slovak at start' $slovak "other $slovak util web" ',Utilities,Browsers,Media,Other'
     $true
 }
+
+Check 'window-lists: a DisplayIcon is read only when it names a file on a local disk' {
+    $dir = Join-Path $testDir 'icon-paths'
+    New-Item -ItemType Directory -Path "$dir\real" -Force | Out-Null
+    foreach ($name in 'real\app.exe', 'saver.scr', 'a,b.exe') { [IO.File]::WriteAllBytes("$dir\$name", [byte[]](1..8)) }
+    [IO.File]::WriteAllBytes("$dir\small.ico", [byte[]](1..8))
+    [IO.File]::WriteAllBytes("$dir\huge.ico", (New-Object byte[] (1MB + 1)))
+    $explorer = "$env:SystemRoot\explorer.exe"
+    $shell = "$env:SystemRoot\System32\shell32.dll"
+
+    foreach ($case in @(
+            @("`"$explorer`",0", $explorer, 0), @("$shell,-133", $shell, -133), @("$shell, 3", $shell, 3),
+            @($explorer, $explorer, 0), @("`"$explorer`"", $explorer, 0), @('%SystemRoot%\explorer.exe,2', $explorer, 2),
+            @($explorer.Replace('\', '/'), $explorer, 0), @("$dir\a,b.exe", "$dir\a,b.exe", 0), @("$dir\small.ico,4", "$dir\small.ico", 0))) {
+        $got = Get-IconLocation $case[0]
+        if (-not $got -or $got.Path -ne $case[1] -or $got.Index -ne $case[2]) { throw "$($case[0]) -> $($got.Path) $($got.Index)" }
+    }
+    $env:TOOLBOXTEST_SHARE = '\\localhost\share'
+    $junction = New-Item -ItemType Junction -Path "$dir\link" -Target "$dir\real"
+    try {
+        $tail = $explorer.Substring(3)
+        foreach ($bad in @('', '   ', '\\server\share\a.exe', '"\\server\share\a.exe",0', '//server/share/a.ico',
+                "\\?\$explorer", "\\.\$explorer", "\\localhost\c`$\$tail", '%TOOLBOXTEST_SHARE%\a.exe', 'explorer.exe', "\$tail",
+                "C:$tail", "file:///$explorer", 'http://example.com/a.ico', "$env:SystemRoot\System32\..\explorer.exe",
+                "$dir\saver.scr", "$dir\missing.exe", "$dir\real", "$dir\huge.ico", "`"$explorer`" /uninstall",
+                "$explorer`:stream.ico", "$dir\NUL.ico", "$dir\link\app.exe", "$dir\a*.exe")) {
+            if (Get-IconLocation $bad) { throw "accepted $bad" }
+        }
+    } finally {
+        $env:TOOLBOXTEST_SHARE = $null
+        $junction.Delete()
+    }
+    $true
+}
+
+Check 'window-lists: an installed app without a catalog icon shows its own' {
+    $Toolbox = New-ListSandbox
+    foreach ($id in 'beta', 'gamma') { $Toolbox.Manifest.icons.Remove($id) }
+    $window = New-ListWindow
+    $dir = Join-Path $testDir 'icon-garbage'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    [IO.File]::WriteAllBytes("$dir\bad.ico", [byte[]](1..200))
+    $world = @{ installed = $true }
+    function Get-InstalledIndex {
+        if (-not $world.installed) { return , @() }
+        , @([pscustomobject]@{ Name = 'Alpha'; Version = '1'; Icon = "$env:SystemRoot\explorer.exe" },
+            [pscustomobject]@{ Name = 'Beta';  Version = '2'; Icon = '"%SystemRoot%\explorer.exe",0' },
+            [pscustomobject]@{ Name = 'Gamma'; Version = '3'; Icon = "$dir\bad.ico" })
+    }
+    $child = { param($Id) (Get-ListRow $Id).Icon.Child }
+    $steps = { while ($Ui.IconQueue.Count) { Step-LocalIcons } }
+    $catalogPicture = (& $child 'alpha').Source
+
+    [void](Sync-InstalledMarkers)
+    Open-Detail 'beta'
+    # Nothing is read while the rows are painted, only by the heartbeat.
+    if ((& $child 'beta') -isnot [Windows.Controls.TextBlock]) { throw 'read at once' }
+    & $steps
+    if ((& $child 'beta') -isnot [Windows.Controls.Image] -or (& $child 'beta').Source.PixelWidth -ne 48 -or
+        -not (& $child 'beta').Source.IsFrozen) { throw 'no local icon' }
+    if ($Ui.DetailPanel.Children[0].Children[0].Child -isnot [Windows.Controls.Image]) { throw 'none in the panel' }
+    if ((& $child 'alpha').Source -ne $catalogPicture) { throw 'the catalog icon lost' }
+    if ((& $child 'gamma') -isnot [Windows.Controls.TextBlock] -or (& $child 'gamma').Text -ne 'Ga') { throw 'garbage was shown' }
+    $kept = & $child 'delta'
+    Set-RowIcons -Changed
+    if ((& $child 'delta') -ne $kept) { throw 'an unchanged row was repainted' }
+
+    $world.installed = $false
+    [void](Sync-InstalledMarkers)
+    if ((& $child 'beta') -isnot [Windows.Controls.TextBlock] -or (& $child 'beta').Text -ne 'Be' -or
+        $Ui.DetailPanel.Children[0].Children[0].Child -isnot [Windows.Controls.TextBlock]) { throw 'the icon stayed' }
+    if ($Toolbox.Manifest.apps | Where-Object { $_.ContainsKey('iconSource') }) { throw 'the source stayed' }
+
+    $world.installed = $true
+    [void](Sync-InstalledMarkers)
+    (& $child 'beta') -is [Windows.Controls.Image] -and -not $Ui.IconQueue.Count
+}
+
+Check 'window-lists: where an icon comes from, and the logo of a Store package' {
+    $index = @([pscustomobject]@{ Name = 'Some Tool'; Version = '7'; Icon = 'C:\Tool\tool.exe,0' })
+    $of = { param($Detect, $Appx) Test-AppInstalled -App @{ id = 't'; name = 'Some Tool'; detect = $Detect } -Index $index -AppxIndex $Appx }
+    $listed = 'file:C:\Tool\tool.exe,0'
+    $got = & $of @{ command = 'powershell' }
+    if ($got.Version -ne '' -or $got.Icon -notmatch '^file:"[^"]+\\powershell\.exe"\n' -or -not $got.Icon.EndsWith("`n$listed")) { throw "command: $($got.Icon)" }
+    $got = & $of @{ path = '%SystemRoot%/explorer.exe' }
+    if ($got.Icon -ne "file:`"$env:SystemRoot/explorer.exe`"`n$listed") { throw "path: $($got.Icon)" }
+    $got = & $of @{ appx = 'Test.Pkg' } @([pscustomobject]@{ Name = 'Test.Pkg'; Version = '1.2'; InstallLocation = 'C:\Pkg' })
+    if ($got.Version -ne '1.2' -or $got.Icon -ne "appx:C:\Pkg`n$listed") { throw "appx: $($got.Icon)" }
+    $got = & $of $null
+    if ($got.Version -ne '7' -or $got.Icon -ne $listed) { throw "listed: $($got.Icon)" }
+
+    $Ui = @{}
+    $package = Join-Path $testDir 'icon-appx'
+    New-Item -ItemType Directory -Path "$package\Images" -Force | Out-Null
+    [IO.File]::WriteAllBytes("$testDir\outside.png", [Convert]::FromBase64String($TinyPng))
+    $write = { param($Logo) [IO.File]::WriteAllText("$package\AppxManifest.xml",
+        "<Package xmlns=`"urn:a`" xmlns:uap=`"urn:b`"><Applications><Application><uap:VisualElements Square44x44Logo=`"$Logo`"/></Application></Applications></Package>") }
+    foreach ($size in 24, 48, 96) {
+        $bitmap = New-Object Windows.Media.Imaging.RenderTargetBitmap($size, $size, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+        $encoder = New-Object Windows.Media.Imaging.PngBitmapEncoder
+        $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+        $stream = [IO.File]::Create("$package\Images\Logo.targetsize-$size.png")
+        try { $encoder.Save($stream) } finally { $stream.Dispose() }
+    }
+    & $write 'Images\Logo.png'
+    $image = Get-LocalIconImage "appx:$package"
+    if (-not $image -or $image.PixelWidth -ne 48 -or -not $image.IsFrozen) { throw "logo: $($image.PixelWidth)" }
+    foreach ($logo in '..\outside.png', "$testDir\outside.png", '\\localhost\share\a.png', 'Images\none.png') {
+        & $write $logo
+        if (Get-AppxLogo $package) { throw "read $logo" }
+    }
+    [IO.File]::WriteAllText("$package\AppxManifest.xml", 'not xml')
+    $Ui = @{}
+    -not (Get-LocalIconImage "appx:$package") -and -not (Get-LocalIconImage 'appx:\\localhost\share')
+}
