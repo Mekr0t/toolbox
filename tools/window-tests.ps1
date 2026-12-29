@@ -514,6 +514,10 @@ Check 'window: every page renders uncut at both sizes, themes and languages' {
     Set-LogPanel $false
     $Ui.ChipAll.IsChecked = $true
     $Ui.SetCompact.IsChecked = $true
+    # A hidden window is laid out wider in between, which would close the sidebar again.
+    $navigate = ${function:Update-Navigation}
+    function Update-Navigation { & $navigate -Width 960 }
+    Update-Navigation
     foreach ($language in 'en', 'sk') {
         Set-WindowLanguage $language
         foreach ($peek in $false, $true) {

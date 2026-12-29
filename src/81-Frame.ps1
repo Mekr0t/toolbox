@@ -2,8 +2,9 @@
 #  Toolbox :: window frame - title bar, sidebar, status bar and settings
 # =============================================================================
 
-# In the order of the tabs; the sidebar has its own.
-$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates'
+# In the order of the tabs; the sidebar has its own, and none for the plan.
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan'
+$NavPages = @($PageNames -ne 'plan')
 
 # --- pages -------------------------------------------------------------------
 
@@ -24,7 +25,8 @@ function Show-Page {
 
 function Sync-Page {
     # The sidebar and the title follow the page that is shown.
-    $Ui[(Get-NavName (Get-CurrentPage))].IsChecked = $true
+    $page = Get-CurrentPage
+    foreach ($name in $NavPages) { $Ui[(Get-NavName $name)].IsChecked = $name -eq $page }
     Update-PageHeader
 }
 
@@ -32,6 +34,8 @@ function Set-PageContent {
     # Apps and Updates are one list: it moves to the page that is shown.
     param([string] $Page)
     $Ui.Page = $Page
+    if ($Page -eq 'plan') { [void](Update-PlanEnvironment); Update-PlanPage }
+    Update-PlanBar
     if ($Page -notin 'apps', 'updates') { return }
     $target = if ($Page -eq 'apps') { $Ui.AppsTab } else { $Ui.UpdatesTab }
     if ($target.Content -ne $Ui.AppsView) {
@@ -77,6 +81,14 @@ function Update-PageHeader {
             $sub = Get-Text 'What Toolbox did on this PC'
         }
         'settings' { $title = Get-Text 'Settings' }
+        'plan' {
+            $title = Get-Text 'Change plan'
+            $sub = Get-PlanCountsText
+            if ($Ui.PlanFail) {
+                $title = Get-Text 'The restore point could not be created'
+                $sub = Get-Text 'Nothing was changed yet'
+            }
+        }
     }
     $Ui.PageTitle.Text = $title
     $Ui.PageSub.Text = $sub
@@ -98,7 +110,7 @@ function Update-Navigation {
     $Ui.NavOpen = $open
     $Ui.NavColumn.Width = New-Object Windows.GridLength($(if ($open) { 232 } else { 56 }))
     $shown = if ($open) { 'Visible' } else { 'Collapsed' }
-    foreach ($page in $PageNames) {
+    foreach ($page in $NavPages) {
         $name = Get-NavName $page
         $label = $Ui["${name}Text"]
         $label.Visibility = $shown
@@ -111,6 +123,8 @@ function Update-Navigation {
     }
     Update-Badge
     Set-AppColumns
+    Set-ItemColumns
+    Set-PlanLayout
     $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
 }
@@ -296,6 +310,8 @@ function Sync-SettingControls {
     Select-ComboTag $Ui.SetLanguage $Settings['language']
     Select-ComboTag $Ui.SetStart $Settings['start']
     $Ui.SetCompact.IsChecked = $Settings['compact']
+    $Ui.SetPoint.IsChecked = $Settings['restorePoint']
+    $Ui.SetRisk.IsChecked = $Settings['confirmRisk']
     $Ui.Applying = $applying
 }
 
@@ -315,6 +331,13 @@ function Set-CompactChoice {
     foreach ($kind in 'apps', 'tweaks', 'scripts') { foreach ($row in $Rows[$kind]) { Set-RowText $row } }
 }
 
+function Set-PlanChoice {
+    # What the plan asks for changes with it, at once.
+    [void](Set-Setting 'restorePoint' ([bool]$Ui.SetPoint.IsChecked))
+    [void](Set-Setting 'confirmRisk' ([bool]$Ui.SetRisk.IsChecked))
+    Update-PlanViews
+}
+
 function Register-SettingsEvents {
     $Ui.SetTheme.Add_SelectionChanged({    if (-not $Ui.Applying -and $Ui.SetTheme.SelectedItem)    { Set-ThemeChoice } })
     $Ui.SetLanguage.Add_SelectionChanged({ if (-not $Ui.Applying -and $Ui.SetLanguage.SelectedItem) { Set-LanguageChoice } })
@@ -323,6 +346,10 @@ function Register-SettingsEvents {
     })
     $Ui.SetCompact.Add_Checked({   if (-not $Ui.Applying) { Set-CompactChoice } })
     $Ui.SetCompact.Add_Unchecked({ if (-not $Ui.Applying) { Set-CompactChoice } })
+    foreach ($name in 'SetPoint', 'SetRisk') {
+        $Ui[$name].Add_Checked({   if (-not $Ui.Applying) { Set-PlanChoice } })
+        $Ui[$name].Add_Unchecked({ if (-not $Ui.Applying) { Set-PlanChoice } })
+    }
     $Ui.BtnCheckCatalog.Add_Click({ Start-CatalogCheck })
     $Ui.BtnOpenLogs.Add_Click({     Open-LogFolder })
 }
@@ -331,7 +358,7 @@ function Register-SettingsEvents {
 
 function Register-FrameEvents {
     $window = $Ui.Window
-    foreach ($page in $PageNames) {
+    foreach ($page in $NavPages) {
         $Ui[(Get-NavName $page)].Add_Checked({
             param($control)
             $Ui.Tabs.SelectedIndex = [Array]::IndexOf($PageNames, $control.Name.Substring(3).ToLower())

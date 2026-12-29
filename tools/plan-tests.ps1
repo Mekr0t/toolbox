@@ -226,10 +226,13 @@ Check 'plan: a scan drops what is already so' {
     Assert-Text (Get-PlanText $r.Plan) 'install:c install:e tweak:a'
     Assert-Text (Get-PlanText $r.Dropped) 'install:a install:d uninstall:b'
     $r = Sync-PlanWithPc -Plan @((Step-Of 'update' $c.a), (Step-Of 'update' $c.b), (Step-Of 'update' $c.c),
-                                  (Step-Of 'uninstall' $c.a), (Step-Of 'update' $c.e)) -Apps $apps
+                                  (Step-Of 'uninstall' $c.a), (Step-Of 'update' $c.e)) -Apps $apps -Updates
     Assert-Text (Get-PlanText $r.Plan) 'update:c uninstall:a update:e'
     Assert-Text (Get-PlanText $r.Dropped) 'update:a update:b'
-    $r.Plan.Count -eq 3 -and $plan.Count -eq 6
+    if ($r.Plan.Count -ne 3 -or $plan.Count -ne 6) { throw 'the plan that was given changed' }
+    # Without an answer of winget a missing marker says nothing.
+    $r = Sync-PlanWithPc -Plan @(Step-Of 'update' $c.a) -Apps $apps
+    $r.Plan.Count -eq 1 -and -not $r.Dropped.Count
 }
 
 Check 'plan: the steps of a preset' {

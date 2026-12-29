@@ -89,7 +89,7 @@ function Get-DetailCommands {
 }
 
 function New-ListWindow {
-    # -> the window with the stand-in for a run; $Mock.plan is what reached it.
+    # -> the window with one update to show.
     $window = New-TestWindow
     Set-AvailableUpdates @{ 'Test.beta' = @{ Current = '1.10'; Available = '2.0' } }
     $window
@@ -180,24 +180,25 @@ Check 'window-lists: columns sort both ways, numbers as numbers' {
 Check 'window-lists: only the actions that fit, for exactly those apps' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
-    $mock = @{}
-    function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
     $tick = { param($Ids) foreach ($row in $Rows['apps']) { $row.Cb.IsChecked = $Ids -contains $row.Id } }
     $all = 'BtnInstall', 'BtnUpdate', 'BtnUninstall', 'BtnAppsNone'
 
     & $tick 'gamma'
-    if ((Get-Buttons) -ne 'Install 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1:') { throw "gamma: $(Get-Buttons)" }
+    if ((Get-Buttons) -ne 'Install 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1. Add to plan:') { throw "gamma: $(Get-Buttons)" }
     & $tick 'echo'
-    if ((Get-Buttons) -ne 'Clear selection') { throw "absent preinstalled: $(Get-Buttons)" }
+    if ((Get-Buttons) -ne 'Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1') { throw "absent preinstalled: $(Get-Buttons)" }
     & $tick 'delta'
     if ((Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "present preinstalled: $(Get-Buttons)" }
     & $tick 'alpha', 'beta', 'gamma', 'delta', 'echo'
     if ((Get-Buttons) -ne 'Install 1, Update 1, Uninstall 3, Clear selection') { throw "all: $(Get-Buttons)" }
     $want = @{ BtnInstall = 'install:gamma'; BtnUpdate = 'update:beta'; BtnUninstall = 'uninstall:alpha uninstall:beta uninstall:delta' }
     foreach ($name in $want.Keys) {
+        Set-GuiPlan
+        & $tick 'alpha', 'beta', 'gamma', 'delta', 'echo'
         Invoke-Click $Ui[$name]
-        if ($mock.plan -ne $want[$name] -or $mock.reinstall) { throw "$name : $($mock.plan)" }
+        if ((Get-StepText $Ui.Plan) -ne $want[$name]) { throw "$name : $(Get-StepText $Ui.Plan)" }
     }
+    Set-GuiPlan
     # The box of the header ticks what is shown, and only that.
     & $tick @()
     $Ui.AppsAll.IsChecked = $true
@@ -209,9 +210,7 @@ Check 'window-lists: only the actions that fit, for exactly those apps' {
 Check 'window-lists: the Updates page, its badge and what it says when empty' {
     $Toolbox = New-ListSandbox
     $window = New-TestWindow
-    $mock = @{}
     function Start-VersionQuery { }
-    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
     if ($Ui.NavUpdatesBadge.Visibility -ne 'Collapsed') { throw 'badge without updates' }
     Show-Page 'updates'
     $Ui.QueryDue = $true; Update-Filter
@@ -233,18 +232,19 @@ Check 'window-lists: the Updates page, its badge and what it says when empty' {
         $Ui.AppsEmpty.Visibility -ne 'Collapsed') { throw "page: $(Get-ShownIds)" }
     if ((Get-Buttons) -ne 'Update all (1)' -or $Ui.AppsCount.Text -ne 'Showing 1') { throw "buttons: $(Get-Buttons)" }
     Invoke-Click $Ui.BtnUpdateAll
-    if ($mock.plan -ne 'update:beta') { throw $mock.plan }
+    if ((Get-StepText $Ui.Plan) -ne 'update:beta' -or (Get-Buttons) -ne '') { throw "all: $(Get-StepText $Ui.Plan) $(Get-Buttons)" }
+    Set-GuiPlan
     (Get-ListRow 'beta').Cb.IsChecked = $true
-    if ((Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1:') { throw "ticked: $(Get-Buttons)" }
+    if ((Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection' -or $Ui.AppsCount.Text -ne 'Selected 1. Add to plan:') { throw "ticked: $(Get-Buttons)" }
     # A search hides the row, not the tick.
     $Ui.SearchBox.Text = 'nothing like it'
-    if ($Ui.AppsCount.Text -ne 'Selected 1:' -or (Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection') { throw "searched: $(Get-Buttons)" }
+    if ($Ui.AppsCount.Text -ne 'Selected 1. Add to plan:' -or (Get-Buttons) -ne 'Update 1, Uninstall 1, Clear selection') { throw "searched: $(Get-Buttons)" }
     $Ui.SearchBox.Text = ''
     # Clearing here leaves the ticks of the Apps page alone.
     Invoke-Click $Ui.BtnAppsNone
     if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'alpha' -or (Get-Buttons) -ne 'Update all (1)') { throw "cleared: $(Get-Buttons)" }
     Show-Page 'apps'
-    if ($Ui.AppsCount.Text -ne 'Selected 1:' -or (Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "back: $(Get-Buttons)" }
+    if ($Ui.AppsCount.Text -ne 'Selected 1. Add to plan:' -or (Get-Buttons) -ne 'Uninstall 1, Clear selection') { throw "back: $(Get-Buttons)" }
     # The panel follows only for an app that Updates lists as well.
     foreach ($case in @('beta', 'beta'), @('gamma', '')) {
         Invoke-Click (Get-ListRow $case[0]).Name
@@ -263,7 +263,6 @@ Check 'window-lists: the detail panel shows the fields and actions of one app' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
     $mock = @{}
-    function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
     function Start-VersionQuery { }
     function Open-WebLink { param($Url) $mock.url = $Url }
 
@@ -278,7 +277,7 @@ Check 'window-lists: the detail panel shows the fields and actions of one app' {
     if ((Get-DetailCommands) -ne 'update reinstall uninstall' -or $text -match 'Web page') { throw "beta: $(Get-DetailCommands)" }
     foreach ($case in @(@('update', 'update:beta', $false), @('reinstall', 'install:beta', $true), @('uninstall', 'uninstall:beta', $false))) {
         Invoke-Click @($Ui.DetailPanel.Children[1].Children | Where-Object { $_.Tag -eq $case[0] })[0]
-        if ($mock.plan -ne $case[1] -or $mock.reinstall -ne $case[2]) { throw "$($case[0]): $($mock.plan)" }
+        if ((Get-StepText $Ui.Plan) -ne $case[1] -or [bool]$Ui.Plan[0].Reinstall -ne $case[2]) { throw "$($case[0]): $(Get-StepText $Ui.Plan)" }
     }
 
     Open-Detail 'alpha'
@@ -463,8 +462,6 @@ Check 'window-lists: tweak states are read in the background and never beside a 
 Check 'window-lists: tweaks are filtered, grouped and applied or undone by their state' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
-    $mock = @{}
-    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
     Show-Page 'tweaks'
     $Ui.TweakStates = @{ t1 = 'on'; t2 = 'off'; t3 = 'partly'; t4 = $null }
     Update-TweakList
@@ -484,11 +481,13 @@ Check 'window-lists: tweaks are filtered, grouped and applied or undone by their
     $buttons = { Get-Buttons 'BtnTweakApply', 'BtnTweakUndo', 'BtnTweaksNone' }
     if ((& $buttons) -ne '') { throw 'buttons without ticks' }
     foreach ($item in $Rows['tweaks']) { $item.Cb.IsChecked = $true }
-    if ((& $buttons) -ne 'Apply 3, Undo 3, Clear selection' -or $Ui.TweaksCount.Text -ne 'Selected 4:') { throw "all: $(& $buttons)" }
+    if ((& $buttons) -ne 'Apply 3, Undo 3, Clear selection' -or $Ui.TweaksCount.Text -ne 'Selected 4. Add to plan:') { throw "all: $(& $buttons)" }
     Invoke-Click $Ui.BtnTweakApply
-    if ($mock.plan -ne 'tweak:t2 tweak:t3 tweak:t4') { throw $mock.plan }
+    if ((Get-StepText $Ui.Plan) -ne 'tweak:t2 tweak:t3 tweak:t4' -or (& $buttons) -ne 'Undo 1, Clear selection') { throw "apply: $(Get-StepText $Ui.Plan)" }
+    Set-GuiPlan
+    foreach ($item in $Rows['tweaks']) { $item.Cb.IsChecked = $true }
     Invoke-Click $Ui.BtnTweakUndo
-    if ($mock.plan -ne 'untweak:t1 untweak:t3 untweak:t4') { throw $mock.plan }
+    if ((Get-StepText $Ui.Plan) -ne 'untweak:t1 untweak:t3 untweak:t4') { throw "undo: $(Get-StepText $Ui.Plan)" }
     Invoke-Click $Ui.BtnTweaksNone
     -not (Get-Checked 'tweaks') -and (& $buttons) -eq ''
 }
@@ -496,8 +495,6 @@ Check 'window-lists: tweaks are filtered, grouped and applied or undone by their
 Check 'window-lists: an opened row explains the change, scripts run by their ticks' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
-    $mock = @{}
-    function Start-GuiPlan { param($Parameters) $mock.plan = Get-StepText $Parameters.Plan }
     Show-Page 'tweaks'
     $Ui.TweakStates = @{ t2 = 'off' }
     Update-TweakList
@@ -524,7 +521,7 @@ Check 'window-lists: an opened row explains the change, scripts run by their tic
     $row.Cb.IsChecked = $true
     if ((Get-Buttons 'BtnRunScripts', 'BtnScriptsNone') -ne 'Run 1, Clear selection') { throw 'run button' }
     Invoke-Click $Ui.BtnRunScripts
-    $mock.plan -eq 'script:s1'
+    (Get-StepText $Ui.Plan) -eq 'script:s1' -and -not $row.Cb.IsChecked
 }
 
 Check 'window-lists: compact rows are short and have no descriptions' {
@@ -547,7 +544,7 @@ Check 'window-lists: compact rows are short and have no descriptions' {
     (Get-ListRow 'alpha').Root.ActualHeight -ge 50
 }
 
-Check 'window-lists: the menu ticks a preset and keeps import and export' {
+Check 'window-lists: the menu plans a preset and keeps import and export' {
     $Toolbox = New-ListSandbox
     $window = New-ListWindow
     (Get-ListRow 'gamma').Cb.IsChecked = $true
@@ -555,8 +552,9 @@ Check 'window-lists: the menu ticks a preset and keeps import and export' {
     $said = @($menu.Items | ForEach-Object { if ($_ -is [Windows.Controls.Separator]) { '-' } else { $_.Header } }) -join ','
     if ($said -ne 'My preset,-,Import...,Export...') { throw $said }
     $menu.Items[0].RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.MenuItem]::ClickEvent)))
+    # Alpha is installed. The ticks have nothing to do with it.
     $ticked = @(foreach ($kind in 'apps', 'tweaks', 'scripts') { Get-Checked $kind | ForEach-Object { $_.id } }) -join ' '
-    if ($ticked -ne 'alpha gamma t2 s1') { throw $ticked }
+    if ((Get-StepText $Ui.Plan) -ne 'tweak:t2 script:s1' -or $ticked -ne 'gamma') { throw "$(Get-StepText $Ui.Plan) / $ticked" }
     $mock = @{}
     function Start-ListImport { $mock.did += 'i' }
     function Start-ListExport { $mock.did += 'e' }
@@ -566,7 +564,7 @@ Check 'window-lists: the menu ticks a preset and keeps import and export' {
     Set-Busy $true
     $disabled = -not $Ui.BtnLists.IsEnabled
     Set-Busy $false
-    $disabled -and $mock.did -eq 'ie' -and (Get-LogText) -match "Preset 'My preset' selected"
+    $disabled -and $mock.did -eq 'ie' -and (Get-LogText) -match "'My preset': 2 added to the plan, 1 already in place"
 }
 
 Check 'window-lists: language and theme switch keep ticks, order, filters, the panel and open rows' {
@@ -635,7 +633,7 @@ Check 'window-lists: the new version is readable at every width, and the columns
                     $new = if ($row.Available.Visibility -eq 'Visible') { $row.Available } else { $row.Version }
                     if (-not $new.Text.EndsWith($long["Test.$($row.Id)"].Available)) { $bad += "${where}: says $($new.Text)" }
                     # Wrapped, but never inside a version.
-                    $lines = if ($Ui.AppLayout -in 'stacked', 'tight') { 2 } else { 1 }
+                    $lines = if ($Ui.AppLayout -like 'full*' -or $Ui.AppLayout -eq 'line') { 1 } else { 2 }
                     if ([Math]::Round($new.ActualHeight / ($new.FontSize * 1.33)) -ne $lines) { $bad += "${where}: $($row.Id) $($new.ActualHeight) high" }
                     if ((& $left $new) + $new.ActualWidth -gt $edge) { $bad += "${where}: $($row.Id) is behind the panel" }
                     if ($row.Title.ActualWidth -lt 100) { $bad += "${where}: $($row.Title.ActualWidth) for a name" }

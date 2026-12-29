@@ -131,6 +131,7 @@ function New-Operation {
             restored = $false
         }
         if ($null -ne $step.Index) { $record.sourceIndex = $step.Index }
+        if ($step.Reinstall) { $record.reinstall = $true }   # a retry has to know
         $record
     })
     @{
@@ -470,7 +471,7 @@ function Get-RetryPlan {
         if (-not $section) { continue }
         $id = [string]$action.item.id
         $item = @($Catalog[$section]) | Where-Object { $id -and $_.id -eq $id } | Select-Object -First 1
-        if ($item) { @{ Kind = [string]$action.kind; Item = $item } }
+        if ($item) { @{ Kind = [string]$action.kind; Item = $item; Reinstall = [bool]$action.reinstall } }
         else { @{ Kind = [string]$action.kind; Item = $action.item; Missing = $true } }
     }
 }

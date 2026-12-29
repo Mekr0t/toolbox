@@ -134,6 +134,7 @@ $XamlFrame = @'
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
           <DockPanel Grid.Row="0" Margin="28,22,28,16">
@@ -184,10 +185,10 @@ $XamlPages = @'
                   <WrapPanel VerticalAlignment="Center">
                     <TextBlock x:Name="AppsCount" VerticalAlignment="Center" Margin="0,0,10,0" MinHeight="18"
                                Foreground="{DynamicResource Muted}"/>
-                    <Button x:Name="BtnInstall" x:Uid="fixed" Style="{StaticResource Btn}"/>
-                    <Button x:Name="BtnUpdate" x:Uid="fixed" Style="{StaticResource Btn}"/>
-                    <Button x:Name="BtnUninstall" x:Uid="fixed" Style="{StaticResource Btn}"/>
-                    <Button x:Name="BtnUpdateAll" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                    <Button x:Name="BtnInstall" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
+                    <Button x:Name="BtnUpdate" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
+                    <Button x:Name="BtnUninstall" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
+                    <Button x:Name="BtnUpdateAll" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
                     <Button x:Name="BtnAppsNone" Content="Clear selection" Style="{StaticResource Btn}"/>
                   </WrapPanel>
                 </DockPanel>
@@ -201,7 +202,7 @@ $XamlPages = @'
                       <Grid x:Name="AppHead" Margin="0,0,12,0">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/>
-                        <ColumnDefinition Width="128"/><ColumnDefinition Width="170"/>
+                        <ColumnDefinition Width="128"/><ColumnDefinition Width="150"/><ColumnDefinition Width="138"/>
                       </Grid.ColumnDefinitions>
                         <CheckBox x:Name="AppsAll" Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                                   AutomationProperties.Name="Select all shown" ToolTip="Select all shown"/>
@@ -265,8 +266,8 @@ $XamlPages = @'
                 <WrapPanel DockPanel.Dock="Top" Margin="28,0,28,0" MinHeight="34">
                   <TextBlock x:Name="TweaksCount" VerticalAlignment="Center" Margin="0,0,10,0"
                              Foreground="{DynamicResource Muted}"/>
-                  <Button x:Name="BtnTweakApply" x:Uid="fixed" Style="{StaticResource Btn}"/>
-                  <Button x:Name="BtnTweakUndo" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnTweakApply" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
+                  <Button x:Name="BtnTweakUndo" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
                   <Button x:Name="BtnTweaksNone" Content="Clear selection" Style="{StaticResource Btn}"/>
                 </WrapPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
@@ -283,7 +284,7 @@ $XamlPages = @'
                 <WrapPanel DockPanel.Dock="Top" Margin="28,0,28,0" MinHeight="34">
                   <TextBlock x:Name="ScriptsCount" VerticalAlignment="Center" Margin="0,0,10,0"
                              Foreground="{DynamicResource Muted}"/>
-                  <Button x:Name="BtnRunScripts" x:Uid="fixed" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnRunScripts" x:Uid="fixed" Style="{StaticResource BtnAdd}"/>
                   <Button x:Name="BtnScriptsNone" Content="Clear selection" Style="{StaticResource Btn}"/>
                 </WrapPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
@@ -378,6 +379,32 @@ $XamlPages = @'
                       </StackPanel>
                     </Border>
 
+                    <TextBlock Text="Plan" Style="{StaticResource GroupTitle}"/>
+                    <Border Style="{StaticResource CardBox}">
+                      <StackPanel>
+                        <Border Style="{StaticResource FirstRow}">
+                          <DockPanel>
+                            <ToggleButton x:Name="SetPoint" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="Restore point before a plan"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Restore point before a plan" FontWeight="SemiBold"/>
+                              <TextBlock Text="Can be turned off for a single plan" Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel>
+                            <ToggleButton x:Name="SetRisk" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="Confirm higher risk"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Text="Confirm higher risk" FontWeight="SemiBold"/>
+                              <TextBlock Text="The plan does not start without it" Style="{StaticResource RowSub}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+
                     <TextBlock Text="Advanced" Style="{StaticResource GroupTitle}"/>
                     <Border Style="{StaticResource CardBox}">
                       <StackPanel>
@@ -426,6 +453,79 @@ $XamlPages = @'
             </TabItem>
 
             <TabItem x:Name="UpdatesTab" x:Uid="fixed" Header="updates" Focusable="False" AutomationProperties.Name="Updates"/>
+
+            <TabItem x:Uid="fixed" Header="plan" Focusable="False" AutomationProperties.Name="Change plan">
+              <DockPanel>
+                <TextBlock x:Name="PlanNoteText" x:Uid="fixed" DockPanel.Dock="Top" Margin="28,0,28,12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                <Grid>
+                  <ScrollViewer x:Name="PlanScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                                FocusVisualStyle="{x:Null}">
+                    <StackPanel Margin="28,0,16,6">
+                      <Border x:Name="FailBox" Style="{StaticResource CardBox}" BorderBrush="{DynamicResource Amber}"
+                              Padding="22,20" Margin="0,0,0,16" Visibility="Collapsed">
+                        <DockPanel>
+                          <Viewbox DockPanel.Dock="Left" Width="26" Height="26" Margin="0,0,16,0" VerticalAlignment="Top">
+                            <Canvas Width="20" Height="20"><Path Data="@warning@" Fill="{DynamicResource Amber}"/></Canvas>
+                          </Viewbox>
+                          <StackPanel>
+                            <TextBlock x:Name="PlanFailTitle" x:Uid="fixed" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,6,0,6"
+                                       Text="The previous state of tweaks is saved to History even without it. Without a restore point you cannot undo scripts and some removed apps."/>
+                            <TextBlock x:Name="PlanFailDetail" x:Uid="fixed" Style="{StaticResource RowSub}"/>
+                            <WrapPanel Margin="0,8,0,-8">
+                              <Button x:Name="BtnPointRetry" Content="Try again" Style="{StaticResource BtnPrimary}" Margin="0,0,8,8"/>
+                              <Button x:Name="BtnPointSkip" Content="Continue without it" Style="{StaticResource Btn}" Margin="0,0,8,8"/>
+                              <Button x:Name="BtnPointCancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <!-- Set-PlanLayout moves the check beside the groups or above them. -->
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Border x:Name="PlanSide" Style="{StaticResource CardBox}" Padding="18,14,18,16" Margin="0,0,0,14"
+                                VerticalAlignment="Top">
+                          <StackPanel>
+                            <TextBlock Text="Plan check" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <StackPanel x:Name="PlanChecks"/>
+                            <Rectangle Height="1" Margin="0,16,0,14" Fill="{DynamicResource Line}"/>
+                            <CheckBox x:Name="BoxPoint" Content="Create a restore point first" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BoxPointText" x:Uid="fixed" Style="{StaticResource RowSub}" Margin="28,0,0,0"/>
+                            <StackPanel x:Name="RiskArea" Margin="0,10,0,0">
+                              <CheckBox x:Name="BoxRisk" Content="I accept the higher risk" FontWeight="SemiBold"/>
+                              <TextBlock x:Name="BoxRiskText" x:Uid="fixed" Style="{StaticResource RowSub}" Margin="28,0,0,0"/>
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="PlanGroups" Grid.Row="1"/>
+                      </Grid>
+                    </StackPanel>
+                  </ScrollViewer>
+                  <StackPanel x:Name="PlanEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="28,0,28,60">
+                    <Viewbox Width="44" Height="44"><Canvas Width="20" Height="20"><Path Data="@document-text@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+                    <TextBlock Text="The plan is empty" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6"/>
+                    <TextBlock Text="Add apps, tweaks or a whole preset. Nothing changes until you run the plan." MaxWidth="460"
+                               TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
+                      <Button x:Name="BtnPlanPreset" Style="{StaticResource BtnPrimary}" AutomationProperties.Name="Choose a preset">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@box-multiple@" Fill="{DynamicResource OnBtn}"/></Canvas></Viewbox>
+                          <TextBlock Text="Choose a preset" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="BtnPlanApps" Style="{StaticResource Btn}" Margin="0" AutomationProperties.Name="Browse apps">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@apps@" Fill="{DynamicResource Muted}"/></Canvas></Viewbox>
+                          <TextBlock Text="Browse apps" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+              </DockPanel>
+            </TabItem>
           </TabControl>
 '@
 
@@ -453,7 +553,24 @@ $XamlFoot = @'
             </DockPanel>
           </Border>
 
-          <Border Grid.Row="3" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
+          <!-- ============ question about the plan ============ -->
+          <Border x:Name="AskBox" Grid.Row="3" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
+                  BorderThickness="0,1,0,0" Padding="28,11,28,3" Visibility="Collapsed">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Viewbox Width="18" Height="18" Margin="0,0,10,8">
+                <Canvas Width="20" Height="20"><Path Data="@warning@" Fill="{DynamicResource Amber}"/></Canvas>
+              </Viewbox>
+              <TextBlock x:Name="PlanAskText" x:Uid="fixed" Grid.Column="1" Margin="0,0,16,8" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <WrapPanel Grid.Column="2" MaxWidth="520" VerticalAlignment="Center">
+                <Button x:Name="BtnAskKeep" Content="Keep" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0,0,8,8"/>
+                <Button x:Name="BtnAskDrop" x:Uid="fixed" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+              </WrapPanel>
+            </Grid>
+          </Border>
+
+          <!-- ============ bottom bar: the plan, or the status of a run ============ -->
+          <Border x:Name="BarBox" Grid.Row="4" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
                   BorderThickness="0,1,0,0" Padding="28,7,12,7">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -463,12 +580,23 @@ $XamlFoot = @'
                            ToolTip="Windows is waiting for a restart to finish an installation or update."/>
                 <Button x:Name="BtnCancel" Content="Cancel" Style="{StaticResource Btn}" IsEnabled="False"/>
                 <Button x:Name="BtnDetails" Content="Detailed log" Style="{StaticResource Btn}" Margin="0"/>
+                <StackPanel x:Name="PlanButtons" Orientation="Horizontal" Margin="8,0,16,0" Visibility="Collapsed">
+                  <Button x:Name="BtnPlanClear" Content="Clear plan" Style="{StaticResource Btn}"/>
+                  <Button x:Name="BtnPlanReview" Content="Review plan" Style="{StaticResource BtnPrimary}" Margin="0"/>
+                  <Button x:Name="BtnPlanRun" x:Uid="fixed" Style="{StaticResource BtnPrimary}" Margin="0"/>
+                </StackPanel>
               </StackPanel>
-              <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                <TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource Muted}"
-                           TextTrimming="CharacterEllipsis"/>
-                <ProgressBar x:Name="Bar" Height="4" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="0"/>
-              </StackPanel>
+              <Grid Margin="0,0,16,0" VerticalAlignment="Center">
+                <StackPanel x:Name="StatusBox">
+                  <TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource Muted}"
+                             TextTrimming="CharacterEllipsis"/>
+                  <ProgressBar x:Name="Bar" Height="4" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="0"/>
+                </StackPanel>
+                <StackPanel x:Name="PlanBox" Margin="0,4" Visibility="Collapsed">
+                  <TextBlock x:Name="PlanBarTitle" x:Uid="fixed" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="PlanBarText" x:Uid="fixed" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Grid>
             </DockPanel>
           </Border>
         </Grid>

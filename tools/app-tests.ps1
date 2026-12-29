@@ -763,18 +763,18 @@ Check 'apps: window buttons select updates, import, export and offer retry' {
     $a.installed = $true; $b.installed = $true; $c.installed = $false
     $Toolbox = New-AppSandbox $a, $b, $c
     $window = New-TestWindow
-    $mock = @{}
-    function Start-GuiPlan { param($Parameters, $Apps, $Reinstall) $mock.plan = Get-StepText $Parameters.Plan; $mock.reinstall = $Reinstall }
+    $mock = @{ runs = 0 }
+    function Start-GuiPlan { $mock.runs++ }
 
     Set-AvailableUpdates @{ 'Test.b' = @{ Current = '1'; Available = '2' } }
     Show-Page 'updates'
     Invoke-Click $Ui.BtnUpdateAll
-    if ($mock.plan -ne 'update:b') { throw "update all: $($mock.plan)" }
+    if ((Get-StepText $Ui.Plan) -ne 'update:b') { throw "update all: $(Get-StepText $Ui.Plan)" }
+    Set-GuiPlan
     Show-Page 'apps'
     $Rows['apps'][0].Cb.IsChecked = $true
     $Rows['apps'][1].Cb.IsChecked = $true
-    Invoke-Click $Ui.BtnUpdate
-    if ($mock.plan -ne 'update:b' -or $Ui.BtnUpdate.Content -ne 'Update 1') { throw "update: $($mock.plan)" }
+    if ($Ui.BtnUpdate.Content -ne 'Update 1') { throw "update: $($Ui.BtnUpdate.Content)" }
 
     $list = Get-ExportSelection
     if ($list.FromInstalled -or ($list.apps -join ' ') -ne 'a b') { throw 'ticked export' }
@@ -783,17 +783,20 @@ Check 'apps: window buttons select updates, import, export and offer retry' {
     if (-not $list.FromInstalled -or ($list.apps -join ' ') -ne 'a b') { throw 'installed export' }
     $file = Join-Path $Toolbox.DataDir 'gui.json'
     Export-Selection -Path $file -List @{ apps = @('c', 'nope'); tweaks = @(); scripts = @() }
+    # Import adds to the plan and leaves the ticks alone.
     $Rows['apps'][0].Cb.IsChecked = $true
     Import-Selection $file
-    if ((@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'c' -or (Get-LogText) -notmatch 'skipped: apps:nope') { throw 'import' }
-
-    Start-Selection 'apps' 'install'
-    if ($mock.plan -ne 'install:c' -or $mock.reinstall) { throw "install: $($mock.plan)" }
+    if ((Get-StepText $Ui.Plan) -ne 'install:c' -or (@(Get-Checked 'apps' | ForEach-Object { $_.id }) -join ' ') -ne 'a' -or
+        (Get-LogText) -notmatch 'skipped: apps:nope') { throw 'import' }
+    Set-GuiPlan
+    Show-Page 'apps'
     Open-Detail 'a'
     Invoke-DetailCommand 'reinstall'
-    if ($mock.plan -ne 'install:a' -or -not $mock.reinstall) { throw 'Reinstall is ignored' }
+    if ((Get-StepText $Ui.Plan) -ne 'install:a' -or -not $Ui.Plan[0].Reinstall) { throw 'Reinstall is ignored' }
     Invoke-DetailCommand 'uninstall'
-    if ($mock.plan -ne 'uninstall:a' -or $mock.reinstall) { throw 'Reinstall reached an uninstall' }
+    if ((Get-StepText $Ui.Plan) -ne 'uninstall:a' -or $Ui.Plan[0].Reinstall) { throw 'Reinstall reached an uninstall' }
+    if ($mock.runs) { throw 'something ran' }
+    Set-GuiPlan
     Close-Detail
 
     $ok = New-Operation -Kind 'run' -Title 'Fine' -Plan @(Step-Of 'install' $a)

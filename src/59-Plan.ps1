@@ -206,7 +206,8 @@ function Get-PlanMeta {
 
 function Sync-PlanWithPc {
     # After a scan: what the PC already is leaves the plan. -> @{ Plan; Dropped }
-    param([object[]] $Plan, [object[]] $Apps)
+    # The markers of updates come from winget: only with -Updates are they known.
+    param([object[]] $Plan, [object[]] $Apps, [switch] $Updates)
     $byId = Get-PlanAppIndex $Apps
     $keep = New-Object Collections.ArrayList
     $dropped = New-Object Collections.ArrayList
@@ -217,7 +218,7 @@ function Sync-PlanWithPc {
             $done = switch ($step.Kind) {
                 'install'   { -not $step.Reinstall -and (Test-PlanAppPresent $app) }
                 'uninstall' { -not (Test-PlanAppPresent $app) }
-                'update'    { -not $app['update'] }
+                'update'    { $Updates -and -not $app['update'] }
             }
         }
         if ($done) { [void]$dropped.Add($step.Clone()) } else { [void]$keep.Add($step.Clone()) }
@@ -251,6 +252,8 @@ function Get-PresetSteps {
 
 function Get-PlanEnvironment {
     # What the plan check says about this PC. Local, read-only, no request.
+    # Looking for a missing winget can take seconds; -NoWinget leaves it out.
+    param([switch] $NoWinget)
     $found = @{ Admin = $null; FreeBytes = $null; Drive = $null; Online = $null; Winget = $null }
     try {
         # Previews do not load 00-Preflight, which has the same test.
@@ -262,6 +265,6 @@ function Get-PlanEnvironment {
         $found.FreeBytes = (New-Object IO.DriveInfo($found.Drive)).AvailableFreeSpace
     } catch { }
     try { $found.Online = [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable() } catch { }
-    try { $found.Winget = Get-WingetPath } catch { }
+    if (-not $NoWinget) { try { $found.Winget = Get-WingetPath } catch { } }
     $found
 }
