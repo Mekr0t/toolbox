@@ -166,7 +166,7 @@ function Update-OfflineViews {
     $Ui.BarBox.Visibility = if ($empty -and -not $Ui.Running) { 'Collapsed' } else { 'Visible' }
     foreach ($page in $NavPages) {
         $button = $Ui[(Get-NavName $page)]
-        $button.IsEnabled = -not $missing -or $page -in $PlainPages
+        $button.IsEnabled = -not $missing -or $page -in $PlainPages -or $page -eq 'home'   # where the empty page is
         $button.Opacity = if ($button.IsEnabled) { 1 } else { 0.45 }
     }
     foreach ($name in 'BtnOfflineRetry', 'BtnCatalogRetry') { $Ui[$name].IsEnabled = -not $Ui.Check }

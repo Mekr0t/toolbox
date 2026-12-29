@@ -507,7 +507,7 @@ Check 'offline: without a catalog the window opens, and the catalog can come lat
     if (-not $Toolbox.NoCatalog -or $Ui.NoCatalogBox.Visibility -ne 'Visible' -or $Ui.Tabs.Visibility -eq 'Visible' -or $Ui.BarBox.Visibility -eq 'Visible') { throw 'no page' }
     if ($Ui.NoCatalogText.Text -notmatch '^127\.0\.0\.1:\d+ does not respond and this PC has no saved copy') { throw $Ui.NoCatalogText.Text }
     foreach ($page in $NavPages) {
-        if ($Ui[(Get-NavName $page)].IsEnabled -ne ($page -in 'history', 'backups', 'settings')) { throw "sidebar: $page" }
+        if ($Ui[(Get-NavName $page)].IsEnabled -ne ($page -in 'home', 'history', 'backups', 'settings')) { throw "sidebar: $page" }
     }
     # The heartbeat and every page do without it.
     Select-ComboTag $Ui.SetLanguage 'sk'

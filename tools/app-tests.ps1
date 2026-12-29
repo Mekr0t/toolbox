@@ -522,11 +522,13 @@ $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powe
 
 function New-TestWindow {
     # -> the window Show-Toolbox builds, not shown. In English and dark,
-    # whatever this PC is set to.
+    # whatever this PC is set to, and on Apps unless the check chose a page:
+    # overview-tests.ps1 is about the Overview.
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
     Read-Settings
     $Settings['language'] = 'en'
     $Settings['theme'] = 'dark'
+    if ($Settings['start'] -eq 'home') { $Settings['start'] = 'apps' }
     $window = New-ToolboxWindow
     Set-RowIcons   # Show-Toolbox does it once the window is up
     $window

@@ -87,7 +87,7 @@ function Reset-Records {
 function Update-HistoryList {
     # A run ended: every record is looked at again, once a page shows them.
     $Ui.RecordEpoch++
-    $Ui.RecordsDue = $Ui.RecordsLook = $Ui.FilesDue = $true
+    $Ui.RecordsDue = $Ui.RecordsLook = $Ui.FilesDue = $Ui.PcDue = $true
 }
 
 function Get-RecordFiles {
@@ -124,10 +124,12 @@ function Start-RecordQuery {
         }
         @{ Id = $id; Stamp = $stamp; Record = $(if ($record -and $record.Stamp -eq $stamp) { $record }) }
     })
-    $look = [bool]$Ui.RecordsLook -and -not $Ui.Running
+    # The Overview needs no look at the PC; it stays due for the other two pages.
+    $may = -not $Ui.Running -and $Ui.Page -ne 'home'
+    $look = [bool]$Ui.RecordsLook -and $may
     if ($look -or @($works | Where-Object { -not $_.Record }).Count) {
         if ($look) { $Ui.RecordsLook = $false }
-        $state = [hashtable]::Synchronized(@{ Stop = $false; Process = $null; Kind = 'records'; Look = -not $Ui.Running
+        $state = [hashtable]::Synchronized(@{ Stop = $false; Process = $null; Kind = 'records'; Look = $may
                                               Found = [Collections.Concurrent.ConcurrentQueue[object]]::new() })
         $names = $PreviewQueryFunctions + 'Read-HistoryRecord', 'Get-RecordKey'
         $prelude = ($names | ForEach-Object { "function $_ {`n$((Get-Command $_ -CommandType Function).Definition)`n}" }) -join "`n"
@@ -153,7 +155,7 @@ function Step-RecordQuery {
     # Called by the heartbeat. Never waits, and leaves the window time to paint.
     $query = $Ui.RecordQuery
     if (-not $query) {
-        if ($Ui.RecordsDue -and $Ui.Page -in 'history', 'backups' -and -not $Sync.StoppedQueries) { Start-RecordQuery }
+        if ($Ui.RecordsDue -and ($Ui.Page -in 'history', 'backups' -or (Test-OverviewOpen)) -and -not $Sync.StoppedQueries) { Start-RecordQuery }
         return
     }
     $ended = $query.Handle.IsCompleted   # read first: after it the queue is final
@@ -554,6 +556,7 @@ function Open-HistoryRow {
 function Update-HistoryPage {
     # Order, and what stands in place of rows. The rows are Set-HistoryRow's.
     if (-not $Ui.HistoryList) { return }
+    $Ui.HomeDue = $true
     $shown = @(Get-ShownRecords)
     foreach ($record in $shown) { if (-not $Ui.HistoryRows[$record.Id]) { Set-HistoryRow $record } }
     Set-PanelRows $Ui.HistoryList @($shown | ForEach-Object { $Ui.HistoryRows[$_.Id].Root })

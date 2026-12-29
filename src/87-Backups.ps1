@@ -62,7 +62,7 @@ function Step-FileQuery {
         $Ui.FileQuery = $null
         Update-BackupFiles
         if ($problem) { Set-BackupError (Get-Text 'Saved files') $problem }
-    } elseif ($Ui.FilesDue -and $Ui.Page -eq 'backups' -and -not $Ui.Running -and -not $Ui.FileJobs.Count) { Start-FileQuery }
+    } elseif ($Ui.FilesDue -and ($Ui.Page -eq 'backups' -or (Test-OverviewOpen)) -and -not $Ui.Running -and -not $Ui.FileJobs.Count) { Start-FileQuery }
 }
 
 # --- rows --------------------------------------------------------------------
@@ -171,6 +171,7 @@ function Update-BackupTweaks {
 }
 
 function Update-BackupPoints {
+    $Ui.HomeDue = $true
     $points = $Ui.Points
     $rows = @(foreach ($point in $points.Items) {
         $name = if ($point.Name) { $point.Name } else { [string]$point.Sequence }
@@ -206,6 +207,7 @@ function Get-FileTitle {
 }
 
 function Update-BackupFiles {
+    $Ui.HomeDue = $true
     $rows = @(for ($i = 0; $i -lt @($Ui.Files).Count; $i++) {
         $file = @($Ui.Files)[$i]
         if (-not $file) { continue }

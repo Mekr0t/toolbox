@@ -3,7 +3,7 @@
 # =============================================================================
 
 # In the order of the tabs; the sidebar has its own, and none for the plan, its run and the editor.
-$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan', 'run', 'backups', 'presets', 'preset-edit'
+$PageNames = 'apps', 'tweaks', 'scripts', 'history', 'settings', 'updates', 'plan', 'run', 'backups', 'presets', 'preset-edit', 'home'
 $NavPages = @($PageNames | Where-Object { $_ -notin 'plan', 'run', 'preset-edit' })
 
 # --- pages -------------------------------------------------------------------
@@ -42,6 +42,7 @@ function Set-PageContent {
     if ($Page -eq 'run') { Reset-RunView }
     Update-PlanBar
     if ($Page -in 'history', 'backups') { Open-RecordPage $Page }
+    if ($Page -eq 'home') { Open-Overview }
     if ($Page -ne 'backups' -and $Ui.PlanAsk.Kind -eq 'delete') { $Ui.PlanAsk = $null; Update-PlanAsk }
     if ($Ui.PlanAsk.Kind -like 'preset-*') { $Ui.PlanAsk = $null; Update-PlanAsk }
     if ($Page -ne 'preset-edit') { $Ui.PresetEdit = $null }
@@ -65,6 +66,10 @@ function Update-PageHeader {
     if ($Ui.Page -ne $page) { Set-PageContent $page }
     $sub = ''
     switch ($page) {
+        'home' {
+            $title = Get-Text 'Overview'
+            $sub = @(@($env:COMPUTERNAME, $Ui.WindowsName) -ne '') -join ', '
+        }
         'apps' {
             $title = Get-Text 'Apps'
             $apps = @($Toolbox.Manifest.apps | Where-Object { $_ -and (Get-ItemProp $_ 'category' '') -ne 'Debloat' })
@@ -120,6 +125,7 @@ function Update-PageHeader {
     $Ui.BtnStop.Visibility = if ($page -eq 'run' -and $Ui.Running) { 'Visible' } else { 'Collapsed' }
     $Ui.PageSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
     $Ui.SearchArea.Visibility = if ($page -in 'apps', 'updates', 'tweaks', 'scripts') { 'Visible' } else { 'Collapsed' }
+    $Ui.BtnHomeRefresh.Visibility = if ($page -eq 'home') { 'Visible' } else { 'Collapsed' }
     $Ui.BackupHead.Visibility = if ($page -eq 'backups') { 'Visible' } else { 'Collapsed' }
     $Ui.PresetHead.Visibility = if ($page -eq 'presets') { 'Visible' } else { 'Collapsed' }
     Update-OfflineViews
@@ -157,6 +163,7 @@ function Update-Navigation {
     Set-HistoryLayout
     Set-BackupLayout
     Set-PresetLayout
+    Set-OverviewLayout
     $Ui.BtnMenu.ToolTip = if ($open) { Get-Text 'Collapse menu' } else { Get-Text 'Expand menu' }
     [Windows.Automation.AutomationProperties]::SetName($Ui.BtnMenu, $Ui.BtnMenu.ToolTip)
 }

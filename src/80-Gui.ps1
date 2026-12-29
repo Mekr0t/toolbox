@@ -70,6 +70,7 @@ function Sync-InstalledMarkers {
 function Set-AvailableUpdates {
     <#  $Found = winget id -> update, from the query. #>
     param([hashtable] $Found)
+    $Ui.UpdatesKnown = $true
     foreach ($row in $Rows['apps']) {
         $app = $row.Cb.Tag
         $id = Get-AppWingetId $app
@@ -110,6 +111,7 @@ function Stop-GuiQuery {
     Stop-TweakQuery
     Stop-RecordQuery
     Stop-FileQuery
+    Stop-PcQuery
     if (-not $Ui.Query) { return }
     Stop-UpdateQuery $Ui.Query
     $Ui.Query = $null
@@ -119,7 +121,7 @@ function Stop-GuiQuery {
 function Register-QueryShutdown {
     param($Window)
     # A close that waits for the end of a run stops nothing yet.
-    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.RecordsDue = $Ui.FilesDue = $false; $Ui.DetailId = $null })
+    $Window.Add_Closing({ param($control, $e) if ($e.Cancel) { return }; Stop-GuiQuery; $Ui.QueryDue = $false; $Ui.TweaksDue = $false; $Ui.RecordsDue = $Ui.FilesDue = $Ui.PcDue = $false; $Ui.DetailId = $null })
 }
 
 function Start-GuiPlan {
@@ -321,6 +323,7 @@ function New-ToolboxWindow {
     Register-HistoryEvents
     Register-BackupEvents
     Register-PresetEvents
+    Register-OverviewEvents
     Register-GuiEvents
     Register-FrameEvents
     Register-SettingsEvents
@@ -331,7 +334,7 @@ function New-ToolboxWindow {
     Update-CatalogStatus
     Update-Filter
     Set-StatusBar ''
-    Show-Page $(if ($Toolbox.NoCatalog) { 'apps' } else { $Settings['start'] })
+    Show-Page $(if ($Toolbox.NoCatalog) { 'home' } else { $Settings['start'] })
     $Ui.Applying = $false
     $window
 }
@@ -385,6 +388,7 @@ function Show-Toolbox {
         Step-PlanCheck
         Step-RecordQuery
         Step-FileQuery
+        Step-Overview
 
         if ($Ui.Running) { Step-Run }
     })
