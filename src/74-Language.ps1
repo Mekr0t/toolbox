@@ -69,6 +69,7 @@ function Set-WindowLanguage {
     Update-PageHeader
     Update-WindowState
     Update-CatalogStatus
+    Update-PlanViews
     if ($Ui.HistoryList.Items.Count) { Update-HistoryList }
     if ($Ui.StatusText) { $Ui.StatusText.Text = Convert-StatusText $Ui.Status }
 }
@@ -90,6 +91,8 @@ function Convert-StatusText {
         '^Another Toolbox operation is running$'   { Get-Text 'Another Toolbox operation is running' }
         '^The update check did not stop$'          { Get-Text 'The update check did not stop' }
         '^Waiting for the update check to stop$'   { Get-Text 'Waiting for the update check to stop' }
+        '^Creating a restore point$'               { Get-Text 'Creating a restore point' }
+        '^The restore point could not be created$' { Get-Text 'The restore point could not be created' }
         '^Worker failed$'                          { Get-Text 'Worker failed' }
         default                                    { $text }
     }

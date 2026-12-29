@@ -196,8 +196,23 @@ function Invoke-DetailCommand {
             Update-Filter
             Update-Detail
         }
-        default    { Start-Action $Command @($app) }
+        default    { Switch-PlanAction $Command $app }
     }
+}
+
+function New-Glyph {
+    param([string] $Icon, [string] $Colour, [double] $Size)
+    $box = New-Object Windows.Controls.Viewbox
+    $box.Width = $Size
+    $box.Height = $Size
+    $canvas = New-Object Windows.Controls.Canvas
+    $canvas.Width = 20
+    $canvas.Height = 20
+    $path = New-Object Windows.Shapes.Path
+    Set-Glyph $path $Icon $Colour
+    [void]$canvas.Children.Add($path)
+    $box.Child = $canvas
+    $box
 }
 
 function New-IconButton {
@@ -206,17 +221,7 @@ function New-IconButton {
     $Button.Tag = $Command
     $Button.ToolTip = $Name
     [Windows.Automation.AutomationProperties]::SetName($Button, $Name)
-    $box = New-Object Windows.Controls.Viewbox
-    $box.Width = 18
-    $box.Height = 18
-    $canvas = New-Object Windows.Controls.Canvas
-    $canvas.Width = 20
-    $canvas.Height = 20
-    $path = New-Object Windows.Shapes.Path
-    Set-Glyph $path $Icon $Colour
-    [void]$canvas.Children.Add($path)
-    $box.Child = $canvas
-    $Button.Content = $box
+    $Button.Content = New-Glyph $Icon $Colour 18
     $Button
 }
 
@@ -267,19 +272,17 @@ function Update-Detail {
     )
     foreach ($command in $commands) {
         $button = New-Object Windows.Controls.Button
+        $planned = Test-StepAction $Ui.PlanSteps["apps:$($app.id)"] $command
         $button.SetResourceReference([Windows.FrameworkElement]::StyleProperty,
-            $(if ($command -in 'install', 'update') { 'BtnPrimary' } else { 'Btn' }))
+            $(if ($planned) { 'BtnPlanned' } elseif ($command -in 'install', 'update') { 'BtnPrimary' } else { 'Btn' }))
         $button.Height = 36
         $button.Margin = '0,0,0,8'
         $button.FontWeight = 'SemiBold'
         $button.Tag = $command
         $button.IsEnabled = -not $Ui.Running
-        $button.Content = switch ($command) {
-            'install'   { Get-Text 'Install' }
-            'update'    { Get-Text 'Update' }
-            'reinstall' { Get-Text 'Reinstall' }
-            'uninstall' { Get-Text 'Uninstall' }
-        }
+        $verb = Get-KindVerb $command
+        $button.Content = if ($planned) { Get-Text 'In plan: {0}' $verb } else { $verb }
+        $button.ToolTip = if ($planned) { Get-Text 'In plan: {0}. Click to take it out.' $verb } else { Get-Text 'Add to plan: {0}' $verb }
         [void]$actions.Children.Add($button)
     }
     [void]$panel.Children.Add($actions)

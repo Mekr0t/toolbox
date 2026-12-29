@@ -7,19 +7,23 @@ irm https://tools.romansafranko.com | iex
 ```
 
 That downloads one PowerShell file, relaunches itself elevated, pulls your
-catalog as JSON, and opens a GUI. Tick things, press a button, walk away.
+catalog as JSON, and opens a GUI. Put things in the plan, run it, walk away.
 
 The window has one list per page. **Apps** has a table with filter chips (all,
 installed, not installed, favourites, preinstalled), a category, sortable columns
 and, per ticked app, only the actions that fit: install, update, uninstall.
+Every row has a button for its one main action.
 Clicking a name opens a panel with the same actions for that app, a favourite
 star, and where it comes from. **System tweaks** shows for every entry what it is
 set to now, its risk, whether it can be undone and whether a restart is needed;
 a row opens into its id and the exact registry values, services, tasks and
 scripts.
 **Scripts** has the same rows. Nothing is ticked when the window opens, and
-**Presets and lists** on the Apps page ticks a preset or imports and exports a
-list.
+**Presets and lists** on the Apps page adds a preset or a saved list to the plan.
+
+None of these buttons runs anything. They fill the **change plan**: the bar at the
+bottom counts it, **Review plan** opens it, and one button there runs it, apps
+first, then tweaks, then scripts. See [The change plan](#the-change-plan).
 
 > **Always include `https://` in the one-liner.** PowerShell 5.1 -- the one on a
 > fresh Windows box -- is built on .NET's `HttpWebRequest`, which refuses to
@@ -481,7 +485,7 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 The window asks `winget upgrade` in the background once it is up, and again after
 every run with apps. Apps with an update show the new version in amber, and the
 **Updates** page lists only them; its number is on the sidebar. **Update all**
-updates them, or tick some and use **Update**. A run stops the query first, and
+puts them in the plan, or tick some and use **Update**. A run stops the query first, and
 so does closing the window. The window never waits for that; the run itself starts
 working only after the old `winget` is gone.
 
@@ -516,8 +520,10 @@ waiting for one. Toolbox never restarts the computer.
 
 ## Own lists
 
-**Export** (under **Presets and lists**) saves what is ticked on all pages; with
-nothing ticked it offers the installed catalog apps. **Import** replaces the ticks and installs nothing.
+**Export** (under **Presets and lists**) saves what is ticked on all pages, with
+nothing ticked the installs, tweaks and scripts of the plan, and with an empty
+plan it offers the installed catalog apps. **Import** adds the list to the plan
+and runs nothing.
 
 ```json
 { "schema": 1, "name": "Kitchen PC", "apps": ["firefox", "7zip"], "tweaks": [], "scripts": [] }
@@ -748,16 +754,37 @@ is not an app id, a file that is not a PNG, and one over 24 KB.
 
 ### A preset
 
-`catalog/presets.json` maps a name to lists of ids. Picking one above the app list and
-pressing **Select** ticks those boxes; nothing installs until you press Install,
-so you can adjust the selection first.
+`catalog/presets.json` maps a name to lists of ids. Picking one under **Presets and
+lists** adds what is not in place yet to the plan and opens it, so you can adjust
+it before anything runs.
+
+## The change plan
+
+The plan page lists every step with its risk, whether it can be undone and whether
+it needs a restart. An app that others in the plan need is added by itself, and
+removing it asks first. The **plan check** beside it looks for
+
+* conflicts: an app stays that needs one you uninstall. The plan does not start
+  until one of the offered choices is taken;
+* a missing network, when the plan installs or updates something. Also stops it;
+* winget and its server (one request for the headers of one file, at most every
+  five minutes while the page is open), free space under 10 GB, a restart,
+  missing administrator rights. These only warn.
+
+**Create a restore point first** starts from the setting and can be changed for one
+plan. When Windows cannot create it, nothing has run yet: try again, go on without
+it, or cancel. A step with a higher risk has to be accepted, and again when another
+one joins. The plan is locked while it runs, is emptied once its first step has
+begun, and stays when it never got that far. After a scan, what is already so
+leaves the plan.
 
 ## The window
 
 The sidebar leads to Apps, System tweaks, Scripts, History and Settings; it
 collapses to icons below 1100 px, or with the menu button. Settings holds the
 theme (dark, light or the Windows one), the language (English or Slovak, changed
-without a restart), the start screen, compact lists, a catalog connection check
+without a restart), the start screen, compact lists, whether a plan starts with a
+restore point and asks about a higher risk, a catalog connection check
 and the log folder. They are saved per Windows account in the data folder, as is
 the window size. The detailed log opens from the status bar, and by itself when
 a run starts.
@@ -796,6 +823,9 @@ the load order:
 | `74-Language.ps1` | translating the window in place |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
 | `81-Frame.ps1` | title bar, sidebar, status bar and settings |
+| `82-Lists.ps1` | the lists of apps, tweaks and scripts |
+| `83-Detail.ps1` | the app detail panel and its background queries |
+| `84-Plan.ps1` | the plan page, the plan check, the bar and the start of a run |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -834,7 +864,7 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `release`, `apps`, `apps-front`, `apps-headless`,
-`apps-lists`, `plan`)
+`apps-lists`, `plan`, `texts`, `window`, `window-lists`, `window-plan`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for

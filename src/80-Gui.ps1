@@ -19,7 +19,11 @@ $GuiElements = 'SearchBox', 'SearchHint', 'SearchArea', 'Tabs', 'AppsTab', 'Upda
     'NavScriptsText', 'NavHistoryText', 'NavSettingsText', 'FootCatalog', 'FootCatalogIcon', 'FootCatalogText', 'FootAdmin',
     'FootAdminText', 'BtnMenu', 'BtnMinimize', 'BtnMaximize', 'MaximizeGlyph', 'BtnWindowClose', 'SettingsScroll', 'SetTheme',
     'SetLanguage', 'SetStart', 'SetCompact', 'BtnCheckCatalog', 'CatalogSource', 'CatalogResult', 'BtnOpenLogs', 'LogPath',
-    'AboutName', 'AboutBuilt'
+    'AboutName', 'AboutBuilt', 'SetPoint', 'SetRisk', 'PlanNoteText', 'PlanScroll', 'FailBox', 'PlanFailTitle', 'PlanFailDetail',
+    'BtnPointRetry', 'BtnPointSkip', 'BtnPointCancel', 'PlanSide', 'PlanChecks', 'BoxPoint', 'BoxPointText', 'RiskArea',
+    'BoxRisk', 'BoxRiskText', 'PlanGroups', 'PlanEmpty', 'BtnPlanPreset', 'BtnPlanApps', 'AskBox', 'PlanAskText', 'BtnAskKeep',
+    'BtnAskDrop', 'BarBox', 'PlanButtons', 'BtnPlanClear', 'BtnPlanReview', 'BtnPlanRun', 'StatusBox', 'PlanBox', 'PlanBarTitle',
+    'PlanBarText'
 
 $Ui   = @{}
 $Rows = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -77,6 +81,7 @@ function Step-UpdateQuery {
         $ids = @($Rows['apps'] | ForEach-Object { Get-AppWingetId $_.Cb.Tag } | Where-Object { $_ })
         $found = ConvertFrom-WingetUpgrade -Text $state.Text -Ids $ids
         Set-AvailableUpdates $found
+        Sync-GuiPlan -Updates
         Add-LogLine 'dim' "Update check: $($found.Count) catalog app(s) have an update."
         return
     }
@@ -106,9 +111,9 @@ function Register-QueryShutdown {
 function Start-GuiPlan {
     <#  Every run of the window starts here: the queries never run beside a plan.
         -Apps are the apps the run is about, their update markers go stale. #>
-    param([hashtable] $Parameters, [object[]] $Apps, [bool] $Reinstall)
+    param([hashtable] $Parameters, [object[]] $Apps)
     Stop-GuiQuery
-    $Toolbox.Reinstall = $Reinstall
+    $Toolbox.Reinstall = $false   # a step says so itself
     if (-not (Start-ToolboxPlan @Parameters)) { return }
     Set-Busy $true
     # What the run changes is read again once it is over.
@@ -121,7 +126,12 @@ function Start-GuiPlan {
             Update-TweakList
         }
     }
-    if (-not $Apps) { return }
+    if ($Apps) { Clear-UpdateMarkers $Apps }
+}
+
+function Clear-UpdateMarkers {
+    # A run touched these apps: winget is asked about their updates again.
+    param([object[]] $Apps)
     $Ui.QueryDue = $true
     $ids = @($Apps | ForEach-Object { $_.id })
     foreach ($row in $Rows['apps']) {
@@ -133,9 +143,15 @@ function Start-GuiPlan {
 # --- own lists ---------------------------------------------------------------
 
 function Get-ExportSelection {
-    # What is ticked, or the installed catalog apps when nothing is.
+    # What is ticked. Nothing is: what the plan installs, applies and runs. Not
+    # even that: the installed catalog apps.
     $list = @{ FromInstalled = $false }
     foreach ($kind in 'apps', 'tweaks', 'scripts') { $list[$kind] = @(Get-Checked $kind | ForEach-Object { $_.id }) }
+    if (-not ($list.apps.Count + $list.tweaks.Count + $list.scripts.Count)) {
+        foreach ($entry in @(@('apps', 'install'), @('tweaks', 'tweak'), @('scripts', 'script'))) {
+            $list[$entry[0]] = @($Ui.Plan | Where-Object { $_ -and $_.Kind -eq $entry[1] } | ForEach-Object { $_.Item.id })
+        }
+    }
     if (-not ($list.apps.Count + $list.tweaks.Count + $list.scripts.Count)) {
         $list.apps = @(Get-ExportableApps $Toolbox.Manifest.apps)
         $list.FromInstalled = $true
@@ -153,15 +169,13 @@ function Export-Selection {
 }
 
 function Import-Selection {
-    # Replaces the ticks. Installs nothing.
+    # Adds the entries of a list to the plan. Runs nothing.
     param([string] $Path)
     try { $list = Read-ListFile -Path $Path -Catalog $Toolbox.Manifest }
     catch { Add-LogLine 'err' "Import failed: $($_.Exception.Message)"; return }
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        Set-Ticks $Rows[$kind] { param($row) $list[$kind] -contains $row.Id }
-    }
     if ($list.Unknown) { Add-LogLine 'warn' "Not in this catalog, skipped: $($list.Unknown -join ', ')" }
-    Add-LogLine 'info' "List '$($list.Name)' ticked: $($list.apps.Count) apps, $($list.tweaks.Count) tweaks, $($list.scripts.Count) scripts. Nothing was installed."
+    $name = if ($list.Name) { $list.Name } else { [IO.Path]::GetFileNameWithoutExtension($Path) }
+    Add-ListToPlan -List $list -Name $name -Shown $name -Unknown $list.Unknown.Count
 }
 
 function New-ListDialog {
@@ -207,6 +221,7 @@ function Get-KindVerb {
     param([string] $Kind)
     switch ($Kind) {
         'install'   { Get-Text 'Install' }
+        'reinstall' { Get-Text 'Reinstall' }
         'uninstall' { Get-Text 'Uninstall' }
         'update'    { Get-Text 'Update' }
         'tweak'     { Get-Text 'Apply' }
@@ -407,10 +422,10 @@ function Set-Busy {
     param([bool] $Busy)
     $Ui.Running = $Busy
     foreach ($name in 'BtnInstall', 'BtnUninstall', 'BtnUpdate', 'BtnUpdateAll', 'BtnTweakApply', 'BtnTweakUndo',
-                      'BtnRunScripts', 'BtnLists', 'BtnRestore', 'BtnHistoryRefresh') {
+                      'BtnRunScripts', 'BtnLists', 'BtnRestore', 'BtnHistoryRefresh', 'BtnPlanPreset') {
         $Ui[$name].IsEnabled = -not $Busy
     }
-    Update-Detail
+    Update-PlanViews
     Update-RetryButton
     $Ui.BtnCancel.IsEnabled = $Busy
     if ($Busy) { Set-LogPanel $true }
@@ -458,10 +473,13 @@ function New-ToolboxWindow {
     $Ui.Page = 'apps'
     $Ui.Narrow = $false
     $Ui.AppLayout = 'full'
+    $Ui.Plan = @()
+    $Ui.PlanSteps = @{}
     Update-CategoryList
     Update-SortHeaders
 
     Register-ListEvents
+    Register-PlanEvents      # its Esc comes before that of the detail panel
     Register-DetailEvents
     Register-GuiEvents
     Register-FrameEvents
@@ -512,6 +530,7 @@ function Show-Toolbox {
         if ($Ui.NeedsScan) {
             $Ui.NeedsScan = $false
             $found = Sync-InstalledMarkers
+            Sync-GuiPlan
             # The taskbar asks for the icon while the window is still busy starting,
             # and again when a tweak has restarted Explorer. Offer it once more.
             $Ui.Window.Icon = New-WindowIcon (Resolve-Theme $Settings['theme'])
@@ -523,6 +542,7 @@ function Show-Toolbox {
         Step-TweakQuery
         Step-VersionQuery
         Step-CatalogCheck
+        Step-PlanCheck
 
         if ($Ui.Running) {
             $Ui.Bar.Value = $Sync.Progress
@@ -533,6 +553,7 @@ function Show-Toolbox {
                 if ($Sync.Shell) { $Sync.Shell.Dispose(); $Sync.Shell = $null }
                 $Ui.NeedsScan = $true      # installing is what makes markers stale
                 Update-HistoryList
+                Complete-PlanRun
             }
         }
     })
@@ -549,5 +570,5 @@ function Show-Toolbox {
     Add-LogLine 'dim'  "Log file: $($Toolbox.LogFile)"
 
     try { [void]$window.ShowDialog() }
-    finally { $timer.Stop(); Stop-GuiQuery; Close-UpdateQueries; Stop-CatalogCheck }
+    finally { $timer.Stop(); Stop-GuiQuery; Close-UpdateQueries; Stop-CatalogCheck; Stop-SourceCheck }
 }

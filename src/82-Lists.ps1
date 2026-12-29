@@ -17,7 +17,7 @@ $AppRowXaml = @'
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="60"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/>
-      <ColumnDefinition Width="128"/><ColumnDefinition Width="170"/>
+      <ColumnDefinition Width="128"/><ColumnDefinition Width="150"/><ColumnDefinition Width="138"/>
     </Grid.ColumnDefinitions>
     <CheckBox Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"/>
     <Button Grid.Column="1" Style="{DynamicResource NameButton}">
@@ -37,6 +37,7 @@ $AppRowXaml = @'
       <Viewbox DockPanel.Dock="Left" Width="15" Height="15" Margin="0,0,7,0"><Canvas Width="20" Height="20"><Path/></Canvas></Viewbox>
       <TextBlock TextTrimming="CharacterEllipsis"/>
     </DockPanel>
+    <Button Grid.Column="5" Style="{DynamicResource BtnAdd}" Height="32" Margin="0,0,16,0" HorizontalAlignment="Right" Visibility="Collapsed"/>
   </Grid>
 </Border>
 '@
@@ -45,7 +46,7 @@ $ItemRowXaml = @'
 <Border Style="{DynamicResource ItemRow}">
   <StackPanel>
     <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="128"/></Grid.ColumnDefinitions>
       <CheckBox Margin="16,0,0,0" VerticalAlignment="Center"/>
       <ToggleButton Grid.Column="1" Style="{DynamicResource ExpandButton}">
         <Grid>
@@ -67,6 +68,7 @@ $ItemRowXaml = @'
           <TextBlock Grid.Column="4" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </Grid>
       </ToggleButton>
+      <Button Grid.Column="2" Style="{DynamicResource BtnAdd}" Height="32" Margin="0,0,16,0"/>
     </Grid>
   </StackPanel>
 </Border>
@@ -245,6 +247,7 @@ function Build-AppList {
         }
         $row.Cb.Tag = $item
         $row.Name.Tag = $row.Id
+        $row.Act = $cells[5]
         Set-RowText $row
         Set-RowState $row
         [void]$Panel.Children.Add($root)
@@ -266,6 +269,7 @@ function New-GroupCard {
 <Grid $XamlNamespaces Margin="0,10,17,8">
   <Grid.ColumnDefinitions>
     <ColumnDefinition Width="*"/><ColumnDefinition Width="108"/><ColumnDefinition Width="112"/><ColumnDefinition Width="112"/>
+    <ColumnDefinition Width="128"/>
   </Grid.ColumnDefinitions>
   <TextBlock FontWeight="SemiBold"/>
   <TextBlock Grid.Column="1" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Bottom"/>
@@ -319,6 +323,8 @@ function Build-ItemList {
             }
             $row.Cb.Tag = $item
             $row.Toggle.Tag = $row.Id
+            $row.Act = $top[2]
+            $row.Grid = $root.Child.Children[0]
             Set-RowText $row
             [void]$group.Card.Child.Children.Add($root)
             $row
@@ -425,17 +431,60 @@ function Get-RestartText {
         'explorer' { Get-Text 'Explorer only' }
         'signout'  { Get-Text 'Sign out' }
         'yes'      { Get-Text 'Yes' }
+        'maybe'    { Get-Text 'Maybe' }
     }
 }
 
 function Get-ReversibleText {
-    param([hashtable] $Item, [string] $Kind)
-    if ($Kind -eq 'tweaks') { return Get-Text 'Yes' }
-    switch ([string]$Item['reversible']) {
-        'no'       { Get-Text 'No' }
-        'partly'   { Get-Text 'Partly' }
-        'unneeded' { Get-Text 'Changes nothing' }
+    param([string] $Reversible)
+    switch ($Reversible) {
+        'yes'       { Get-Text 'Yes' }
+        'no'        { Get-Text 'No' }
+        'partly'    { Get-Text 'Partly' }
+        'limited'   { Get-Text 'Partly' }
+        'unneeded'  { Get-Text 'Changes nothing' }
+        'uninstall' { Get-Text 'By uninstalling' }
     }
+}
+
+function Get-RowAction {
+    # The one action the button of a row offers, or nothing.
+    param([hashtable] $Row)
+    $item = $Row.Cb.Tag
+    if ($Row.Kind -eq 'scripts') { return 'script' }
+    if ($Row.Kind -eq 'tweaks') { if ((Get-TweakStateName $Row.Id) -eq 'on') { return 'untweak' }; return 'tweak' }
+    # Before the first scan it is not known what fits.
+    if (-not $item.ContainsKey('installed') -and -not $item['update']) { return }
+    $action = @(Get-AppActions $item)[0]
+    if ($action -ne 'uninstall' -or (Test-Debloat $item)) { $action }
+}
+
+function Set-RowButton {
+    # What the button of a row does, or that the entry is planned.
+    param([hashtable] $Row)
+    $button = $Row.Act
+    if (-not $button) { return }
+    $section = if ($Row.Kind) { $Row.Kind } else { 'apps' }
+    $step = if ($Ui.PlanSteps) { $Ui.PlanSteps["${section}:$($Row.Id)"] }
+    $action = if ($step) { Get-StepAction $step } else { Get-RowAction $Row }
+    $width = if ($Row.Kind) { $(if ($Ui.ItemSmall) { 34 } else { 112 }) } elseif ($Ui.AppLayout) { $AppColumns[$Ui.AppLayout][3] } else { 138 }
+    $name = $Row.Title.Text
+    # Called for every row after every change; most stay as they are.
+    $look = "$action|$([bool]$step)|$width|$([bool]$Ui.Running)|$($TextState.Language)|$name"
+    if ($Row.ActLook -ceq $look) { return }
+    $Row.ActLook = $look
+    $button.Visibility = if ($action -and $width) { 'Visible' } else { 'Collapsed' }
+    if (-not $action) { return }
+    $verb = Get-KindVerb $action
+    $small = $width -lt 100
+    $button.Width = if ($small) { 32 } elseif ($Row.Kind) { 112 } else { [double]::NaN }
+    $button.Padding = if ($small) { '0' } else { '12,0' }
+    $button.IsEnabled = -not $Ui.Running
+    $button.Tag = if ($step) { 'planned' } else { 'free' }
+    $button.Content = if ($small) { $null } elseif ($step) { Get-Text 'In plan' } else { $verb }
+    $button.ToolTip = if ($step) { Get-Text 'In plan: {0}. Click to take it out.' $verb } else { Get-Text 'Add to plan: {0}' $verb }
+    [Windows.Automation.AutomationProperties]::SetName($button, $(
+        if ($step) { Get-Text '{0}: in plan, {1}' $name $verb } else { Get-Text '{0}: {1}, add to plan' $name $verb }))
 }
 
 function Set-RowText {
@@ -445,6 +494,7 @@ function Set-RowText {
     $name = Get-EntryName $item
     $Row.Title.Text = $name
     [Windows.Automation.AutomationProperties]::SetName($Row.Cb, $name)
+    $Row.Act.Height = if ($compact) { 28 } else { 32 }
     if (-not $Row.Kind) {
         $Row.Desc.Text = Get-ItemText $item 'description'
         $Row.Desc.Visibility = if ($Row.Desc.Text -and -not $compact) { 'Visible' } else { 'Collapsed' }
@@ -457,7 +507,7 @@ function Set-RowText {
     $risk = [string]$item['risk']
     $Row.Risk.Text = Get-RiskText $risk
     if ($RiskLook[$risk]) { Set-Glyph $Row.RiskIcon $RiskLook[$risk][0] $RiskLook[$risk][1] }
-    $Row.Reversible.Text = Get-ReversibleText $item $Row.Kind
+    $Row.Reversible.Text = Get-ReversibleText $(if ($Row.Kind -eq 'tweaks') { 'yes' } else { $item['reversible'] })
     $Row.Restart.Text = Get-RestartText ([string]$item['restart'])
 
     # A compact row has one line: the state of a tweak moves beside the name,
@@ -479,23 +529,32 @@ function Set-RowText {
     [Windows.Automation.AutomationProperties]::SetHelpText($Row.Toggle, ('{0}. {1}: {2}. {3}: {4}. {5}: {6}' -f $Row.Desc.Text,
         (Get-Text 'Risk'), $Row.Risk.Text, (Get-Text 'Reversible'), $Row.Reversible.Text, (Get-Text 'Restart'), $Row.Restart.Text))
     if ($Row.Detail) { Set-RowDetail $Row }
+    Set-RowButton $Row
 }
 
-# Widths of the version, available and state columns, for the room there is.
-# 'full' is also written in the XAML of the header and of a row.
+# Widths of the version, available, state and button columns, for the room there
+# is. 'full' is also written in the XAML of the header and of a row. The button
+# gives way before a name is cut: first its text goes, then all of it.
 $AppColumns = @{
-    full    = 128, 128, 170
-    line    = 240, 0, 150    # "old -> new" on one line, without the Available column
-    stacked = 125, 0, 145    # the same on two lines
-    tight   = 125, 0, 34     # and only the icon of the state
+    full     = 128, 128, 150, 138
+    fullicon = 128, 128, 150, 48
+    line     = 240, 0, 150, 138   # "old -> new" on one line, without the Available column
+    stacked  = 125, 0, 145, 138   # the same on two lines when it is long
+    icon     = 125, 0, 142, 48
+    plain    = 125, 0, 145, 0
+    tight    = 125, 0, 34, 0      # and only the icon of the state
 }
 
 function Get-AppLayout {
     # -> the layout that leaves the names enough room.
-    if (-not $Ui.Narrow -and -not $Ui.DetailId) { return 'full' }
     $room = $Ui.Width - $Ui.NavColumn.Width.Value - 73   # the boxes, the scroll bar and a border
+    if (-not $Ui.Narrow -and -not $Ui.DetailId) { if ($room -ge 870) { return 'full' }; return 'fullicon' }
     if ($Ui.DetailId) { $room -= $Ui.DetailPane.Width }
-    if ($room -ge 590) { 'line' } elseif ($room -ge 450) { 'stacked' } else { 'tight' }
+    # 330 is what the longest name of the catalog takes.
+    foreach ($name in 'line', 'stacked', 'icon') {
+        if ($room -ge 330 + ($AppColumns[$name] | Measure-Object -Sum).Sum) { return $name }
+    }
+    if ($room -ge 450) { 'plain' } else { 'tight' }
 }
 
 function Set-RowState {
@@ -505,7 +564,7 @@ function Set-RowState {
     $dash = [string][char]0x2014
     $version = if ($info.Version) { $info.Version } else { $dash }
     $available = if ($info.Available) { $info.Available } else { $dash }
-    $small = $Ui.AppLayout -and $Ui.AppLayout -ne 'full'
+    $small = $Ui.AppLayout -and $Ui.AppLayout -notlike 'full*'
     # The no-break space keeps the arrow with the new version on a second line.
     if ($small -and $info.Available) { $version = '{0} {1}{2}{3}' -f $version, [char]0x2192, [char]0x00A0, $info.Available }
     $Row.Version.Text = $version
@@ -522,6 +581,7 @@ function Set-RowState {
     $cell.Background = [Windows.Media.Brushes]::Transparent
     $cell.ToolTip = $info.State
     [Windows.Automation.AutomationProperties]::SetName($Row.Name, ('{0}, {1}' -f $Row.Title.Text, $info.State))
+    Set-RowButton $Row
 }
 
 function Set-AppColumns {
@@ -532,11 +592,23 @@ function Set-AppColumns {
     $Ui.AppLayout = $layout
     $widths = @($AppColumns[$layout] | ForEach-Object { New-Object Windows.GridLength($_) })
     foreach ($grid in @($Ui.AppHead) + @($Rows['apps'] | ForEach-Object { $_.Grid })) {
-        for ($i = 0; $i -lt 3; $i++) { $grid.ColumnDefinitions[$i + 2].Width = $widths[$i] }
+        for ($i = 0; $i -lt 4; $i++) { $grid.ColumnDefinitions[$i + 2].Width = $widths[$i] }
     }
-    $Ui.SortAvailable.Visibility = if ($layout -eq 'full') { 'Visible' } else { 'Collapsed' }
+    $Ui.SortAvailable.Visibility = if ($layout -like 'full*') { 'Visible' } else { 'Collapsed' }
     $Ui.SortState.Visibility = if ($layout -eq 'tight') { 'Collapsed' } else { 'Visible' }
     foreach ($row in $Rows['apps']) { Set-RowState $row }
+}
+
+function Set-ItemColumns {
+    # Tweaks and scripts: only the icon of the button where names need the room.
+    $small = $Ui.Width - $Ui.NavColumn.Width.Value -lt 800
+    if ($small -eq [bool]$Ui.ItemSmall) { return }
+    $Ui.ItemSmall = $small
+    $width = New-Object Windows.GridLength($(if ($small) { 48 } else { 128 }))
+    foreach ($kind in 'tweaks', 'scripts') {
+        foreach ($group in @(Get-RowGroups $Rows[$kind])) { $group.Head.ColumnDefinitions[4].Width = $width }
+        foreach ($row in $Rows[$kind]) { $row.Grid.ColumnDefinitions[2].Width = $width; Set-RowButton $row }
+    }
 }
 
 # --- sorting and filtering ---------------------------------------------------
@@ -707,6 +779,10 @@ function Get-UpdatableApps {
     @($Rows['apps'] | ForEach-Object { $_.Cb.Tag } | Where-Object { $_['update'] })
 }
 
+function Get-UnplannedUpdates {
+    @(Get-UpdatableApps | Where-Object { -not (Test-StepAction $Ui.PlanSteps["apps:$($_.id)"] 'update') })
+}
+
 function Get-ActionItems {
     # The ticked entries of the page that an action applies to.
     param([string] $Kind, [string] $Action)
@@ -732,7 +808,7 @@ function Update-SelectionLines {
         if (-not $count) { continue }
         $ticked = @(Get-PageChecked $kind).Count
         $any[$kind] = $ticked
-        $count.Text = if ($ticked) { Get-Text 'Selected {0}:' $ticked }
+        $count.Text = if ($ticked) { Get-Text 'Selected {0}' $ticked }
                       else { Get-Text 'Showing {0}' @($Rows[$kind] | Where-Object { $_.Root.Visibility -eq 'Visible' }).Count }
     }
     if (-not $Ui.BtnAppsNone) { return }
@@ -748,12 +824,17 @@ function Update-SelectionLines {
     Set-ActionButton $Ui.BtnTweakUndo $n (Get-Text 'Undo {0}' $n)
     $n = if ($any.scripts) { @(Get-ActionItems 'scripts' 'script').Count } else { 0 }
     Set-ActionButton $Ui.BtnRunScripts $n (Get-Text 'Run {0}' $n)
+    foreach ($entry in @(@('Apps', 'BtnInstall', 'BtnUpdate', 'BtnUninstall'), @('Tweaks', 'BtnTweakApply', 'BtnTweakUndo'),
+                         @('Scripts', 'BtnRunScripts'))) {
+        if (-not @($entry[1..3] | Where-Object { $_ -and $Ui[$_].Visibility -eq 'Visible' }).Count) { continue }
+        $Ui[$entry[0] + 'Count'].Text = Get-Text 'Selected {0}. Add to plan:' $any[$entry[0]]
+    }
     foreach ($entry in @(@('BtnAppsNone', 'apps'), @('BtnTweaksNone', 'tweaks'), @('BtnScriptsNone', 'scripts'))) {
         $Ui[$entry[0]].Visibility = if ($any[$entry[1]]) { 'Visible' } else { 'Collapsed' }
     }
-    # A preset would tick apps that the Updates page does not list.
+    # Presets are chosen on the Apps page.
     $Ui.BtnLists.Visibility = if ($Ui.Page -eq 'updates') { 'Collapsed' } else { 'Visible' }
-    $all = if ($Ui.Page -eq 'updates' -and -not $any.apps) { @(Get-UpdatableApps).Count } else { 0 }
+    $all = if ($Ui.Page -eq 'updates' -and -not $any.apps) { @(Get-UnplannedUpdates).Count } else { 0 }
     Set-ActionButton $Ui.BtnUpdateAll $all (Get-Text 'Update all ({0})' $all)
 
     $shown = @($Rows['apps'] | Where-Object { $_.Root.Visibility -eq 'Visible' })
@@ -800,19 +881,14 @@ function Set-AllShown {
     Set-Ticks $shown { $on }
 }
 
-function Start-Action {
-    <#  One action for these entries, at once, through Start-GuiPlan. #>
-    param([string] $Action, [object[]] $Items)
-    if (-not $Items) { Add-LogLine 'warn' 'Nothing selected.'; return }
-    $kind = if ($Action -eq 'reinstall') { 'install' } else { $Action }
-    $plan = @($Items | ForEach-Object { @{ Kind = $kind; Item = $_ } })
-    $apps = if ($kind -in 'install', 'uninstall', 'update') { $Items }
-    Start-GuiPlan -Parameters @{ Plan = $plan } -Apps $apps -Reinstall ($Action -eq 'reinstall')
-}
-
-function Start-Selection {
+function Add-Selection {
+    # The ticked entries an action applies to go into the plan and lose their tick.
     param([string] $Kind, [string] $Action)
-    Start-Action $Action @(Get-ActionItems $Kind $Action)
+    $items = @(Get-ActionItems $Kind $Action)
+    if (-not $items -or $Ui.Running) { return }
+    Add-GuiSteps (New-ActionSteps $Action $items)
+    $ids = @($items | ForEach-Object { $_.id })
+    Set-Ticks @($Rows[$Kind] | Where-Object { $ids -contains $_.Id }) { $false }
 }
 
 # --- tweak and script details ------------------------------------------------
@@ -969,17 +1045,23 @@ function Update-Badge {
 
 # --- presets and lists menu --------------------------------------------------
 
+function Add-ListToPlan {
+    # A preset or a saved list: what is not in place yet joins the plan.
+    param([hashtable] $List, [string] $Name, [string] $Shown, [int] $Unknown)
+    if ($Ui.Running) { return }
+    $found = Get-PresetSteps -Preset $List -Manifest $Toolbox.Manifest -TweakStates $Ui.TweakStates
+    $new = @($found.Steps | Where-Object { -not (Test-StepAction $Ui.PlanSteps[(Get-PlanKey $_)] $_.Kind) })
+    Add-LogLine 'info' "'$Name': $($new.Count) added to the plan, $($found.Skipped) already in place. Nothing was run."
+    Add-GuiSteps $new -Note @{ Kind = 'list'; Values = $Shown, $new.Count, $found.Skipped, $Unknown }
+    Show-Page 'plan'
+}
+
 function Select-Preset {
-    # Ticks what the preset names; other ticks stay.
     param([int] $Index)
     $presets = @($Toolbox.Manifest.presets | Where-Object { $_ })
     if ($Index -lt 0 -or $Index -ge $presets.Count) { return }
     $preset = $presets[$Index]
-    foreach ($kind in 'apps', 'tweaks', 'scripts') {
-        $ids = @(Get-ItemProp $preset $kind @())
-        Set-Ticks $Rows[$kind] { param($row) $row.Cb.IsChecked -or $ids -contains $row.Id }
-    }
-    Add-LogLine 'info' "Preset '$(Get-ItemProp $preset 'name' (Get-ItemProp $preset 'id' '?'))' selected."
+    Add-ListToPlan -List $preset -Name (Get-ItemProp $preset 'name' (Get-ItemProp $preset 'id' '?')) -Shown (Get-EntryName $preset)
 }
 
 function New-ListMenu {
@@ -996,8 +1078,8 @@ function New-ListMenu {
         [void]$menu.Items.Add($item)
     }
     if ($presets.Count) { [void]$menu.Items.Add((New-Object Windows.Controls.Separator)) }
-    foreach ($entry in @(@('import', (Get-Text 'Import...'), (Get-Text 'Tick what a saved list names. Nothing is installed.')),
-                         @('export', (Get-Text 'Export...'), (Get-Text 'Save what is ticked as a list.')))) {
+    foreach ($entry in @(@('import', (Get-Text 'Import...'), (Get-Text 'Adds what a saved list names to the plan. Nothing runs yet.')),
+                         @('export', (Get-Text 'Export...'), (Get-Text 'Saves what is ticked as a list, or the plan when nothing is ticked.')))) {
         $item = New-Object Windows.Controls.MenuItem
         $item.Tag = $entry[0]
         $item.Header = $entry[1]
@@ -1010,8 +1092,9 @@ function New-ListMenu {
 }
 
 function Show-ListMenu {
+    param($Target = $Ui.BtnLists)
     $menu = New-ListMenu
-    $menu.PlacementTarget = $Ui.BtnLists
+    $menu.PlacementTarget = $Target
     $menu.Placement = 'Bottom'
     $menu.IsOpen = $true
 }
@@ -1057,16 +1140,20 @@ function Register-ListEvents {
     $Ui.AppsPanel.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{
         param($panel, $e)
         $source = $e.OriginalSource
+        if (Switch-RowPlan 'apps' $source) { return }
         if ($source -is [Windows.Controls.Button] -and $source.Tag -is [string]) { Open-Detail $source.Tag }
     })
+    $click = [Windows.Controls.Primitives.ButtonBase]::ClickEvent
+    $Ui.TweaksPanel.AddHandler($click, [Windows.RoutedEventHandler]{ param($panel, $e) [void](Switch-RowPlan 'tweaks' $e.OriginalSource) })
+    $Ui.ScriptsPanel.AddHandler($click, [Windows.RoutedEventHandler]{ param($panel, $e) [void](Switch-RowPlan 'scripts' $e.OriginalSource) })
 
-    $Ui.BtnInstall.Add_Click({      Start-Selection 'apps'    'install'   })
-    $Ui.BtnUpdate.Add_Click({       Start-Selection 'apps'    'update'    })
-    $Ui.BtnUninstall.Add_Click({    Start-Selection 'apps'    'uninstall' })
-    $Ui.BtnUpdateAll.Add_Click({    Start-Action 'update' @(Get-UpdatableApps) })
-    $Ui.BtnTweakApply.Add_Click({   Start-Selection 'tweaks'  'tweak'     })
-    $Ui.BtnTweakUndo.Add_Click({    Start-Selection 'tweaks'  'untweak'   })
-    $Ui.BtnRunScripts.Add_Click({   Start-Selection 'scripts' 'script'    })
+    $Ui.BtnInstall.Add_Click({      Add-Selection 'apps'    'install'   })
+    $Ui.BtnUpdate.Add_Click({       Add-Selection 'apps'    'update'    })
+    $Ui.BtnUninstall.Add_Click({    Add-Selection 'apps'    'uninstall' })
+    $Ui.BtnUpdateAll.Add_Click({    Add-GuiSteps (New-ActionSteps 'update' @(Get-UnplannedUpdates)) })
+    $Ui.BtnTweakApply.Add_Click({   Add-Selection 'tweaks'  'tweak'     })
+    $Ui.BtnTweakUndo.Add_Click({    Add-Selection 'tweaks'  'untweak'   })
+    $Ui.BtnRunScripts.Add_Click({   Add-Selection 'scripts' 'script'    })
     $Ui.BtnAppsNone.Add_Click({     Clear-Checked 'apps'    })
     $Ui.BtnTweaksNone.Add_Click({   Clear-Checked 'tweaks'  })
     $Ui.BtnScriptsNone.Add_Click({  Clear-Checked 'scripts' })

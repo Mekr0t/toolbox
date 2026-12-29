@@ -73,6 +73,47 @@ $XamlStyles = @'
       </Setter>
     </Style>
 
+    <Style x:Key="BtnPlanned" TargetType="Button" BasedOn="{StaticResource Btn}">
+      <Setter Property="Background" Value="{DynamicResource Sel}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Acc}"/>
+    </Style>
+
+    <!-- Adds to the plan: a plus, or a tick and the colours of a selection when Tag is
+         "planned". The template makes the icon, so a button in a row costs little. -->
+    <Style x:Key="BtnAdd" TargetType="Button" BasedOn="{StaticResource Btn}">
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" CornerRadius="5" Background="{TemplateBinding Background}" BorderThickness="1"
+                    BorderBrush="{TemplateBinding BorderBrush}">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Margin="{TemplateBinding Padding}">
+                <Path x:Name="i" Data="@add@" Stretch="Uniform" Width="12" Height="12" Fill="{TemplateBinding Foreground}"/>
+                <ContentPresenter x:Name="c" Margin="7,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="HasContent" Value="False">
+                <Setter TargetName="c" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
+              <Trigger Property="Tag" Value="planned">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource Sel}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Acc}"/>
+                <Setter TargetName="i" Property="Data" Value="@checkmark@"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource Hov}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="b" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- title bar -->
     <Style x:Key="Caption" TargetType="Button">
       <Setter Property="Width" Value="46"/>
@@ -531,6 +572,9 @@ $XamlStyles = @'
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="b" Property="Background" Value="{DynamicResource Hov}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="b" Property="Opacity" Value="0.4"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
