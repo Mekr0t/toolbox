@@ -46,6 +46,7 @@ function Sync-InstalledMarkers {
         because installing something is exactly what makes the markers stale. #>
     $summary = Update-InstalledState
     Set-RowIcons -Changed
+    Reset-FailedIcons
     Update-AppList
     Update-PageHeader
     $summary

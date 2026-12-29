@@ -794,6 +794,56 @@ Check 'window-lists: a DisplayIcon is read only when it names a file on a local 
     $true
 }
 
+Check 'window-lists: a value of any length from the registry holds nothing up' {
+    $explorer = "$env:SystemRoot\explorer.exe"
+    $env:TOOLBOXTEST_LONG = ' ' * 16000
+    try {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        foreach ($bad in ('C:\a' + ' ' * 16000 + 'x.exe'), 'C:\a%TOOLBOXTEST_LONG%x.exe',
+                         ("`"$explorer`"" + ' ' * 16000 + ',0'), "`"$explorer`"%TOOLBOXTEST_LONG%,0", ("$explorer" + ' ' * 1024)) {
+            if (Get-IconLocation $bad) { throw "accepted $($bad.Length) characters" }
+        }
+        if ($watch.ElapsedMilliseconds -gt 2000) { throw "took $($watch.ElapsedMilliseconds) ms" }
+    } finally { $env:TOOLBOXTEST_LONG = $null }
+
+    $value = @{ DisplayName = 'Some Tool ' + 'n' * 1MB; DisplayVersion = '1' * 1MB; DisplayIcon = 'C:\a' + ' ' * 1MB + 'x.exe' }
+    function Get-ItemProperty { param($Path) if ($Path -like 'HKCU:*') { [pscustomobject]$value } }
+    $app = @{ id = 't'; name = 'Some Tool' }
+    $index = Get-InstalledIndex
+    $got = Test-AppInstalled -App $app -Index $index
+    if (-not $got.Installed -or $index[0].Name.Length -ne 256 -or $got.Version.Length -ne 256) { throw 'name or version' }
+    if ($got.Icon) { throw 'the long icon went on' }
+    # A line break makes no second source.
+    $value.DisplayIcon = "C:\a.exe`r`nappx:C:\b`nfile:C:\c.exe"
+    $got = Test-AppInstalled -App $app -Index (Get-InstalledIndex)
+    @($got.Icon -split "`n").Count -eq 1
+}
+
+Check 'window-lists: an icon that could not be read is tried again after a scan, not before' {
+    $Toolbox = New-ListSandbox
+    $Toolbox.Manifest.icons.Remove('beta')
+    $window = New-ListWindow
+    $dir = Join-Path $testDir 'icon-late'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    function Get-InstalledIndex { , @([pscustomobject]@{ Name = 'Beta'; Version = '1'; Icon = "$dir\late.exe" }) }
+    $isImage = { (Get-ListRow 'beta').Icon.Child -is [Windows.Controls.Image] }
+    $steps = { while ($Ui.IconQueue.Count) { Step-LocalIcons } }
+
+    [void](Sync-InstalledMarkers)
+    & $steps
+    if (& $isImage) { throw 'an icon from nowhere' }
+    [IO.File]::Copy("$PSHOME\powershell.exe", "$dir\late.exe")
+    Set-RowIcons
+    Step-LocalIcons
+    if ((& $isImage) -or $Ui.IconQueue.Count) { throw 'tried again without a scan' }
+    [void](Sync-InstalledMarkers)
+    & $steps
+    if (-not (& $isImage)) { throw 'not tried again' }
+    # What was read stays read.
+    [void](Sync-InstalledMarkers)
+    -not $Ui.IconQueue.Count -and (& $isImage)
+}
+
 Check 'window-lists: an installed app without a catalog icon shows its own' {
     $Toolbox = New-ListSandbox
     foreach ($id in 'beta', 'gamma') { $Toolbox.Manifest.icons.Remove($id) }
@@ -834,7 +884,8 @@ Check 'window-lists: an installed app without a catalog icon shows its own' {
 
     $world.installed = $true
     [void](Sync-InstalledMarkers)
-    (& $child 'beta') -is [Windows.Controls.Image] -and -not $Ui.IconQueue.Count
+    # Read once; only the one that failed is waiting again.
+    (& $child 'beta') -is [Windows.Controls.Image] -and ($Ui.IconQueue -join '|') -ceq "file:$dir\bad.ico"
 }
 
 Check 'window-lists: where an icon comes from, and the logo of a Store package' {

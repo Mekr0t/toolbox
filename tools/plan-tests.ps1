@@ -144,6 +144,57 @@ Check 'plan: conflicts and their resolutions' {
     $true
 }
 
+Check 'plan: a resolved conflict is gone, whatever state the app is in' {
+    # a needs b needs c; the app in question is a, then b in the middle.
+    foreach ($case in @(
+            @{ App = 'a'; Need = 'b' }, @{ App = 'b'; Need = 'c' })) {
+        foreach ($state in 'new', 'installed', 'update', 'reinstall') {
+            foreach ($type in 'needed', 'missing') {
+                # Without an install step there is nothing to miss a requirement.
+                if ($type -eq 'missing' -and $state -in 'installed', 'update') { continue }
+                $have = @(if ($state -ne 'new') { $case.App }; if ($type -eq 'needed') { $case.Need })
+                $c = New-PlanCatalog -Installed $have
+                $apps = @($c.a, $c.b, $c.c, $c.d, $c.e)
+                $app = $c[$case.App]
+                if ($state -eq 'update') { $app.update = @{ Available = '2' } }
+                $plan = @(
+                    if ($type -eq 'needed') { Step-Of 'uninstall' $c[$case.Need] }
+                    switch ($state) {
+                        'new'       { Step-Of 'install' $app }
+                        'update'    { Step-Of 'update' $app }
+                        'reinstall' { @{ Kind = 'install'; Item = $app; Reinstall = $true } }
+                    })
+                $text = '{0}:{1}>{2}' -f $type, $case.App, $case.Need
+                $conflict = @(Get-PlanConflicts -Plan $plan -Apps $apps | Where-Object { (Get-ConflictText $_) -eq $text })
+                if ($conflict.Count -ne 1) { throw "$text, $state`: no conflict to resolve" }
+                foreach ($choice in $(if ($type -eq 'needed') { 'keep', 'drop' } else { 'add', 'drop' })) {
+                    $new = @(Resolve-PlanConflict -Plan $plan -Conflict $conflict[0] -Choice $choice -Apps $apps)
+                    if (@(Get-PlanConflicts -Plan $new -Apps $apps | Where-Object { (Get-ConflictText $_) -eq $text }).Count) {
+                        throw "$text, $state, $choice`: still there in '$(Get-PlanText $new)'"
+                    }
+                    if ($choice -ne 'drop') { continue }
+                    $own = @($new | Where-Object { $_.Item.id -eq $case.App })
+                    # Nobody asked to remove an app that only misses something.
+                    $want = if ($type -eq 'needed' -and $state -ne 'new') { "uninstall:$($case.App)" } else { '' }
+                    Assert-Text (Get-PlanText $own) $want
+                }
+            }
+        }
+    }
+    # The whole chain is installed: dropping goes up to its top and ends there.
+    $c = New-PlanCatalog -Installed 'a', 'b', 'c'
+    $c.b.update = @{ Available = '2' }
+    $apps = @($c.a, $c.b, $c.c, $c.d, $c.e)
+    $plan = @((Step-Of 'uninstall' $c.c), (Step-Of 'update' $c.b))
+    foreach ($text in 'needed:b>c', 'needed:a>b') {
+        $found = @(Get-PlanConflicts -Plan $plan -Apps $apps)
+        Assert-Text (Get-ConflictText $found) $text
+        $plan = @(Resolve-PlanConflict -Plan $plan -Conflict $found[0] -Choice 'drop' -Apps $apps)
+    }
+    Assert-Text (Get-PlanText $plan) 'uninstall:c uninstall:b uninstall:a'
+    -not @(Get-PlanConflicts -Plan $plan -Apps $apps).Count
+}
+
 Check 'plan: risk, way back and restart of a step' {
     $meta = {
         param($Kind, $Item, $Reinstall)

@@ -164,8 +164,10 @@ function Resolve-PlanConflict {
     $appKey = "apps:$($Conflict.App.id)"
     $needKey = "apps:$($Conflict.Need.id)"
     if ($Choice -eq 'drop') {
-        if (@($Plan | Where-Object { $_ -and (Get-PlanKey $_) -eq $appKey }).Count) { Remove-PlanSteps -Plan $Plan -Keys $appKey }
-        else { Add-PlanSteps -Plan $Plan -Steps @{ Kind = 'uninstall'; Item = $Conflict.App } -Apps $Apps }
+        # An app on the PC needs the other one with or without a step of its own.
+        if ($Conflict.Type -eq 'needed' -and (Test-PlanAppPresent $Conflict.App)) {
+            Add-PlanSteps -Plan $Plan -Steps @{ Kind = 'uninstall'; Item = $Conflict.App } -Apps $Apps
+        } else { Remove-PlanSteps -Plan $Plan -Keys $appKey }
         return
     }
     if ($Choice -eq 'keep' -and $Conflict.Type -eq 'needed') {

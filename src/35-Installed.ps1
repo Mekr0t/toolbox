@@ -19,13 +19,16 @@ function Get-InstalledIndex {
         'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
     $found = New-Object Collections.ArrayList
+    # Anybody can write a value of any length to HKCU, and these are searched by
+    # pattern and shown.
+    $short = { param($Value) $text = '' + $Value; $text.Substring(0, [Math]::Min($text.Length, 256)) }
     foreach ($key in $keys) {
         foreach ($entry in (Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
             if (-not $entry.DisplayName) { continue }
             if ($entry.SystemComponent -eq 1) { continue }   # updates, redists, plumbing
             [void]$found.Add([pscustomobject]@{
-                Name    = ('' + $entry.DisplayName)
-                Version = ('' + $entry.DisplayVersion)
+                Name    = (& $short $entry.DisplayName)
+                Version = (& $short $entry.DisplayVersion)
                 Icon    = ('' + $entry.DisplayIcon)     # raw and untrusted
             })
         }
@@ -59,7 +62,8 @@ function Test-AppInstalled {
     }
     # Looked up first: it names the icon however else the app is found.
     $hit = if ($pattern) { $Index | Where-Object { $_.Name -match $pattern } | Select-Object -First 1 }
-    $listed = if ($hit -and $hit.Icon) { 'file:' + ($hit.Icon -replace '[\r\n]', '') }
+    # Too long for a path: not carried along. A line break would add a source.
+    $listed = if ($hit -and $hit.Icon -and $hit.Icon.Length -le 1024) { 'file:' + ($hit.Icon -replace '[\r\n]', '') }
 
     $cmd = Get-ItemProp $detect 'command' $null
     $found = if ($cmd) { Get-Command $cmd -ErrorAction SilentlyContinue | Select-Object -First 1 }

@@ -6,6 +6,8 @@
 # somebody else (HKCU needs no elevation, and this window is elevated), so only
 # files on a local disk are read, as data, and nothing in them is ever run.
 
+$MaxIconPath = 1024   # characters; whatever is longer is not looked at
+
 function Resolve-LocalFile {
     <#  -> the path, when it is rooted on a local fixed drive and nothing on the
         way is a link: a link can lead to a share, and merely opening one hands
@@ -13,6 +15,7 @@ function Resolve-LocalFile {
         link is seen before anything behind it is touched. #>
     param([string] $Path)
     try {
+        if ($Path.Length -gt $MaxIconPath) { return }
         $text = $Path.Replace('/', '\')
         # No UNC, \\?\, \\.\, relative path or alternate stream gets past this.
         if ($text -notmatch '^[A-Za-z]:\\' -or $text.IndexOf(':', 2) -ge 0) { return }
@@ -38,13 +41,22 @@ function Get-IconLocation {
         variables allowed) -> @{ Path; Index } of a file that may be read. #>
     param([string] $Raw)
     try {
-        $text = [Environment]::ExpandEnvironmentVariables($Raw.Trim())
+        # The value may have any length, and a variable in it may add 32 KB.
+        if ($Raw.Length -gt $MaxIconPath) { return }
+        $path = [Environment]::ExpandEnvironmentVariables($Raw).Trim()
+        if ($path.Length -gt $MaxIconPath) { return }
         $index = 0
-        if ($text -match '^"([^"]+)"\s*(?:,\s*(-?\d{1,6}))?$' -or $text -match '^([^"]+?)\s*,\s*(-?\d{1,6})$') {
-            $path = $Matches[1]
-            if ($Matches[2]) { $index = [int]$Matches[2] }
-        } elseif ($text -notmatch '"') { $path = $text }
-        else { return }
+        # Cut at the last comma: one pattern for all of it backtracks for seconds.
+        $comma = $path.LastIndexOf(',')
+        if ($comma -ge 0) {
+            $number = $path.Substring($comma + 1).Trim()
+            if ($number -match '^-?\d{1,6}$') {
+                $index = [int]$number
+                $path = $path.Substring(0, $comma).TrimEnd()
+            }
+        }
+        if ($path -match '^"([^"]+)"$') { $path = $Matches[1] }
+        elseif ($path.Contains('"')) { return }
         if ($path -notmatch '\.(ico|exe|dll)$') { return }
         $path = Resolve-LocalFile $path
         if (-not $path -or -not [IO.File]::Exists($path)) { return }
@@ -119,7 +131,7 @@ function Get-AppxLogo {
         if (-not $node) { continue }
         $logo = $node.get_InnerText().Trim()   # the adapter hides it on an attribute
         # Resolve-LocalFile refuses "..", a drive or a share in the middle.
-        if ($logo -notmatch '\.png$' -or [IO.Path]::IsPathRooted($logo)) { continue }
+        if ($logo.Length -gt $MaxIconPath -or $logo -notmatch '\.png$' -or [IO.Path]::IsPathRooted($logo)) { continue }
         $directory = Resolve-LocalFile (Split-Path "$folder\$logo")
         if (-not $directory) { continue }
         $stem = [IO.Path]::GetFileNameWithoutExtension($logo)
@@ -149,7 +161,7 @@ function Get-AppxLogo {
 
 function Get-LocalIconImage {
     <#  -> the icon from the first source that gives one, or nothing. Asked once
-        per source. #>
+        per source, until Reset-FailedIcons. #>
     param([string] $Sources)
     if (-not $Ui.LocalIcons) { $Ui.LocalIcons = @{} }
     if ($Ui.LocalIcons.ContainsKey($Sources)) { return $Ui.LocalIcons[$Sources] }
@@ -184,6 +196,16 @@ function Get-ItemIconImage {
     if ($Ui.LocalIcons -and $Ui.LocalIcons.ContainsKey($source)) { return $Ui.LocalIcons[$source] }
     if (-not $Ui.IconQueue) { $Ui.IconQueue = [Collections.ArrayList]::new() }
     if (-not $Ui.IconQueue.Contains($source)) { [void]$Ui.IconQueue.Add($source) }
+}
+
+function Reset-FailedIcons {
+    # After a scan: a program that was only half installed may have its icon now.
+    if (-not $Ui.LocalIcons) { return }
+    $failed = @($Ui.LocalIcons.Keys | Where-Object { -not $Ui.LocalIcons[$_] })
+    foreach ($source in $failed) { $Ui.LocalIcons.Remove($source) }
+    foreach ($row in $Rows['apps']) {
+        if ($failed -contains $row.IconSource) { [void](Get-ItemIconImage $row.Cb.Tag) }   # queues it
+    }
 }
 
 function Step-LocalIcons {
