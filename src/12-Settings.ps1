@@ -9,7 +9,7 @@
 $SettingRules = [ordered]@{
     theme     = @{ Default = 'system'; Allowed = 'system', 'dark', 'light' }
     language  = @{ Default = 'system'; Allowed = 'system', 'en', 'sk' }
-    start     = @{ Default = 'apps';   Allowed = 'apps', 'updates', 'tweaks', 'scripts', 'history' }
+    start     = @{ Default = 'home';   Allowed = 'home', 'apps', 'updates', 'tweaks', 'scripts', 'presets', 'history', 'backups' }
     compact   = @{ Default = $false }
     navOpen   = @{ Default = $true }
     maximized = @{ Default = $false }

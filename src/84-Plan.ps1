@@ -130,6 +130,7 @@ function Update-PlanViews {
     Update-PlanBar
     Set-RecordLocks
     Update-PresetPages
+    $Ui.HomeDue = $true
     if ($Ui.Page -eq 'plan') { Update-PlanPage; Update-PageHeader }
 }
 

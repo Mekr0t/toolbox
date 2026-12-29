@@ -81,6 +81,12 @@ $XamlFrame = @'
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Hidden" Focusable="False">
           <StackPanel>
+            <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" AutomationProperties.Name="Overview">
+              <StackPanel Orientation="Horizontal">
+                <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@home@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
+                <TextBlock x:Name="NavHomeText" Text="Overview" VerticalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
             <RadioButton x:Name="NavApps" Style="{StaticResource Nav}" AutomationProperties.Name="Apps">
               <StackPanel Orientation="Horizontal">
                 <Viewbox Width="18" Height="18" Margin="0,0,13,0"><Canvas Width="20" Height="20"><Path Data="@apps@" Style="{StaticResource NavIcon}"/></Canvas></Viewbox>
@@ -187,6 +193,13 @@ $XamlFrame = @'
             </Grid>
             <Button x:Name="BtnStop" x:Uid="fixed" DockPanel.Dock="Right" Style="{StaticResource Btn}" FontWeight="SemiBold"
                     Margin="16,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <Button x:Name="BtnHomeRefresh" DockPanel.Dock="Right" Style="{StaticResource Btn}" FontWeight="SemiBold" Margin="16,0,0,0"
+                    VerticalAlignment="Bottom" Visibility="Collapsed" AutomationProperties.Name="Refresh">
+              <StackPanel Orientation="Horizontal">
+                <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="20" Height="20"><Path Data="@arrow-clockwise@" Fill="{DynamicResource Fg}"/></Canvas></Viewbox>
+                <TextBlock Text="Refresh" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
             <StackPanel x:Name="BackupHead" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom" Visibility="Collapsed">
               <Button x:Name="BtnAddPoint" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
               <Button x:Name="BtnAddDrivers" x:Uid="fixed" Style="{StaticResource BtnAdd}" FontWeight="SemiBold"/>
@@ -424,11 +437,14 @@ $XamlPages = @'
                         <Border Style="{StaticResource Row}">
                           <DockPanel>
                             <ComboBox x:Name="SetStart" DockPanel.Dock="Right" Width="190" AutomationProperties.Name="Start screen">
+                              <ComboBoxItem Tag="home" Content="Overview"/>
                               <ComboBoxItem Tag="apps" Content="Apps"/>
                               <ComboBoxItem Tag="updates" Content="Updates"/>
                               <ComboBoxItem Tag="tweaks" Content="System tweaks"/>
                               <ComboBoxItem Tag="scripts" Content="Scripts"/>
+                              <ComboBoxItem Tag="presets" Content="Presets"/>
                               <ComboBoxItem Tag="history" Content="History"/>
+                              <ComboBoxItem Tag="backups" Content="Backups"/>
                             </ComboBox>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                               <TextBlock Text="Start screen" FontWeight="SemiBold"/>
@@ -776,6 +792,57 @@ $XamlPages = @'
                   </DockPanel>
                 </Border>
               </Grid>
+            </TabItem>
+
+            <!-- ============ overview, 88-Overview.ps1 ============ -->
+            <TabItem x:Uid="fixed" Header="home" Focusable="False" AutomationProperties.Name="Overview">
+              <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Visible" Focusable="True" IsTabStop="False"
+                            FocusVisualStyle="{x:Null}">
+                <StackPanel x:Name="HomePanel" Margin="28,0,16,6">
+                  <Border x:Name="HomeSetupBox" Style="{StaticResource CardBox}" Margin="0,0,0,18" Padding="26,22,26,16" Visibility="Collapsed">
+                    <StackPanel>
+                      <TextBlock Text="Set up this PC" FontSize="20" FontWeight="SemiBold"/>
+                      <TextBlock Text="Pick a preset. You see every change before it runs and can drop any of them." TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Muted}" Margin="0,6,0,18"/>
+                      <UniformGrid x:Name="HomeCards" Columns="4" Margin="0,0,-10,0"/>
+                    </StackPanel>
+                  </Border>
+                  <Border x:Name="HomeLoadBox" Style="{StaticResource CardBox}" Margin="0,0,0,18" Padding="20,9,0,9">
+                    <WrapPanel x:Name="HomeLoads"/>
+                  </Border>
+                  <Border x:Name="HomeNumbersBox" Style="{StaticResource CardBox}" Margin="0,0,0,18">
+                    <UniformGrid x:Name="HomeNumbers" Rows="1"/>
+                  </Border>
+                  <WrapPanel x:Name="HomeQuick" Margin="0,0,-10,8"/>
+                  <Grid x:Name="HomeGrid">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Border x:Name="HomeAttentionBox" Style="{StaticResource CardBox}" Padding="12,14,12,8">
+                      <StackPanel>
+                        <TextBlock Text="Needs attention" FontWeight="SemiBold" Margin="8,0,8,4"/>
+                        <StackPanel x:Name="HomeAttention"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="HomePcBox" Style="{StaticResource CardBox}" Padding="20,14,20,14">
+                      <StackPanel>
+                        <TextBlock Text="This PC" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <StackPanel x:Name="HomePc"/>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                  <Border x:Name="HomeRecentBox" Style="{StaticResource CardBox}" Margin="0,0,0,18" Padding="12,14,12,8">
+                    <StackPanel>
+                      <DockPanel Margin="8,0,8,4">
+                        <Button x:Name="BtnHomeHistory" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Tag="page|history" AutomationProperties.Name="Show all operations">
+                          <TextBlock Text="Show all" Foreground="{DynamicResource Acc}"/>
+                        </Button>
+                        <TextBlock Text="Recent operations" FontWeight="SemiBold"/>
+                      </DockPanel>
+                      <StackPanel x:Name="HomeRecent"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
             </TabItem>
           </TabControl>
 '@

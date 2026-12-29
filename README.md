@@ -9,7 +9,11 @@ irm https://tools.romansafranko.com | iex
 That downloads one PowerShell file, relaunches itself elevated, pulls your
 catalog as JSON, and opens a GUI. Put things in the plan, run it, walk away.
 
-The window has one list per page. **Apps** has a table with filter chips (all,
+The window opens with the **Overview**: how many catalog apps, updates, active tweaks
+and backups there are, what needs attention, the hardware and the last runs. See
+[The Overview](#the-overview).
+
+The other pages have one list each. **Apps** has a table with filter chips (all,
 installed, not installed, favourites, preinstalled), a category, sortable columns
 and, per ticked app, only the actions that fit: install, update, uninstall.
 Every row has a button for its one main action.
@@ -361,8 +365,9 @@ PC, so use the one-liner again when you are back online.
   that was there before is renamed to `offline.untrusted-*`; a link is refused.
 * The console modes use the copy too (one line says so) and never save one, nor
   does a dry run or a folder in `TOOLBOX_BASE`.
-* Without a server and without a copy the window still opens: History, Backups and
-  Settings work, in English, and **Try again** loads the catalog without a restart.
+* Without a server and without a copy the window still opens, with **Try again** in
+  place of the Overview: History, Backups and Settings work, in English, and the
+  button loads the catalog without a restart.
 * "Offline" is what Windows says about the network. A virtual adapter (VMware,
   Hyper-V) counts as one, and then the banner says that the server does not respond.
 
@@ -878,9 +883,9 @@ and close then. Signing out or shutting down Windows is not held up.
 
 ## The window
 
-The sidebar leads to Apps, System tweaks, Scripts, History, Backups and
-Settings; it collapses to icons below 1100 px, or with the menu button. Settings holds the
-theme (dark, light or the Windows one), the language (English or Slovak, changed
+The sidebar leads to the Overview, Apps, Updates, System tweaks, Scripts, Presets,
+History, Backups and Settings; it collapses to icons below 1100 px, or with the menu
+button. Settings holds the theme (dark, light or the Windows one), the language (English or Slovak, changed
 without a restart), the start screen, compact lists, whether a plan starts with a
 restore point and asks about a higher risk, a catalog connection check
 and the log folder. They are saved per Windows account in the data folder, as is
@@ -888,6 +893,23 @@ the window size. The detailed log opens from the status bar.
 
 A text of the window is written in English and that text is its key in
 `catalog/texts/sk.json`; the `window` test group fails on a missing or unused one.
+
+### The Overview
+
+The page the window opens with; **Settings > Start screen** chooses another one, and
+a choice made in an older version stays.
+
+* A number is a dash until it is known, and a strip at the top says what is still
+  being read or could not be read. **Refresh** reads everything again.
+* *Needs attention* lists only what is true now: updates, a restart Windows waits
+  for, a last run that failed, a restore point that is missing or older than 30 days,
+  System protection switched off, less than 10 GB free on the system drive, and
+  preinstalled apps. Each line opens the page that helps.
+* The buttons add to the plan or open a page. Nothing runs from here.
+* *This PC* shows the processor, graphics, memory and fixed drives. Names and sizes
+  only: no serial number or other identifier is read, and nothing is measured live.
+* A PC without any history and with fewer than five catalog apps counts as a fresh
+  one: three presets take the place of the numbers, your own ones first.
 
 ## Editing the GUI
 
@@ -930,6 +952,7 @@ the load order:
 | `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
 | `86-History.ps1` | the History page, and the records it shares with Backups |
 | `87-Backups.ps1` | the Backups page: lists, restore panel, deleting |
+| `88-Overview.ps1` | the Overview page: numbers, what needs attention, this PC, last runs |
 | `88-Presets.ps1` | the Presets page: cards, contents panel, the editor of own presets |
 | `89-Offline.ps1` | connection banner, the window without a catalog, saving the copy |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
@@ -971,7 +994,7 @@ The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `backups`, `release`, `offline`, `apps`, `apps-front`,
 `apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
-`window-plan`, `window-run`, `window-history`, `presets`)
+`window-plan`, `window-run`, `window-history`, `presets`, `overview`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for

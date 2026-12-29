@@ -758,6 +758,7 @@ function Update-Filter {
 }
 
 function Update-EmptyTexts {
+    $Ui.HomeDue = $true   # whatever is said here is counted there
     $none = Get-Text 'Nothing matches the search or filter.'
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
         $empty = $Ui[$kind.Substring(0, 1).ToUpper() + $kind.Substring(1) + 'Empty']
