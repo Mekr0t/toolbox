@@ -98,7 +98,8 @@ source.
 ### No icon
 
 The owner's published rules do not allow this use, so there is no file and the
-window shows initials.
+window shows initials. Where the program is installed, the window shows its icon
+instead: it is read from the installed program on that PC and never distributed.
 
 | App | Rule |
 | --- | --- |

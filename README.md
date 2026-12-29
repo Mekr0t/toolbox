@@ -743,7 +743,9 @@ texts file, but a missing translation is not an error.
 
 An app can show a logo: put a PNG at `catalog/icons/<app id>.png`, for example
 `catalog/icons/git.png` for `"id": "git"`. Make it 64 x 64 and at most 24 KB. An
-app without one shows its initials instead. `build.ps1` refuses a file whose name
+app without one shows its initials instead; once it is installed, the window
+shows the icon of the program on that PC, which is read from there and never
+downloaded, saved or distributed. `build.ps1` refuses a file whose name
 is not an app id, a file that is not a PNG, and one over 24 KB.
 
 ### A preset
@@ -796,6 +798,7 @@ the load order:
 | `74-Language.ps1` | translating the window in place |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
 | `81-Frame.ps1` | title bar, sidebar, status bar and settings |
+| `82-LocalIcons.ps1` | icons of installed programs, for apps without a catalog icon |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
