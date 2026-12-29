@@ -312,14 +312,35 @@ function Test-ActionRestorable {
 }
 
 function Get-RestorePlan {
-    <#  -> @{ Steps = <newest first>; Notes = <what stays, and why> } #>
-    param([hashtable] $Operation, [bool] $Apps)
+    <#  -> @{ Steps = <newest first>; Notes = <what stays, and why> }
+        With -Only, action indexes, it is about exactly those actions. #>
+    param([hashtable] $Operation, [bool] $Apps, $Only)
     $steps = @()
     $notes = @()
     $actions = @($Operation.actions)
+    $wanted = $null
+    if ($PSBoundParameters.ContainsKey('Only')) {
+        # Named one by one, so an app among them was asked for.
+        $Apps = $true
+        $wanted = @{}
+        foreach ($value in $Only) {
+            # Nothing is converted: '1', 1.5 or $true is a mistake, not an index.
+            if (($value -is [int] -or $value -is [long]) -and $value -ge 0 -and $value -lt $actions.Count) { $wanted[[int]$value] = $true; continue }
+            $shown = ([string]$value -replace '[\p{C}]', ' ')
+            if ($shown.Length -gt 40) { $shown = $shown.Substring(0, 40) + '...' }
+            $notes += @{ Level = 'warn'; Text = "'$shown' is not an action of this operation, ignored"; Reason = 'index' }
+        }
+    }
     for ($i = $actions.Count - 1; $i -ge 0; $i--) {
+        if ($null -ne $wanted -and -not $wanted[$i]) { continue }
         $action = $actions[$i]
-        if ($action.restored -or $action.status -in 'pending', 'skipped') { continue }
+        if ($action.restored -or $action.status -in 'pending', 'skipped') {
+            if ($null -ne $wanted) {
+                $why = if ($action.restored) { 'already restored' } else { 'it was not carried out' }
+                $notes += @{ Level = 'warn'; Text = "$(Get-ItemProp $action.item 'name' '?') : $why, ignored"; Reason = 'done'; Action = $action }
+            }
+            continue
+        }
         $name = Get-ItemProp $action.item 'name' (Get-ItemProp $action.item 'id' '?')
         switch ($action.kind) {
             'script' { $notes += @{ Level = 'dim'; Text = "$name : a script cannot be restored"; Reason = 'script'; Action = $action } }
@@ -348,14 +369,51 @@ function Get-RestorePlan {
     @{ Steps = $steps; Notes = $notes }
 }
 
+function Get-EntryVerdict {
+    <#  What a restore does with one recorded entry, given its state now:
+        'gone', 'untouched' (the run did not change it), 'same' (already as
+        before), 'changed' (since the run: left alone) or 'restore'. #>
+    param([hashtable] $Entry, [hashtable] $Current)
+    if (-not $Current) { return 'gone' }
+    if ($Entry.after -and (Test-StateEqual $Entry.before $Entry.after)) { return 'untouched' }
+    if (Test-StateEqual $Current $Entry.before) { return 'same' }
+    if ($Entry.after -and -not (Test-StateEqual $Current $Entry.after)) { return 'changed' }
+    'restore'
+}
+
+function Get-BackupVerdict {
+    # The same for the backup file behind "Undo", given its text now.
+    param([hashtable] $Action, $Now)
+    if ($Action.backupRecorded -and $Action.backupBefore -ceq $Action.backupAfter) { return 'untouched' }
+    if ($Now -ceq $Action.backupBefore) { return 'same' }
+    if ($Action.backupRecorded -and $Now -cne $Action.backupAfter) { return 'changed' }
+    'restore'
+}
+
+function Test-OtherUserAction {
+    # Its HKCU values belong to another account.
+    param([hashtable] $Operation, [hashtable] $Action)
+    $perUser = @($Action.entries) | Where-Object {
+        $_.before.kind -eq 'registry' -and $_.before.path -match '^(Registry::)?(HKCU|HKEY_CURRENT_USER)\b'
+    }
+    [bool]($perUser -and $Operation.userSid -ne (Get-CurrentSid))
+}
+
+function Assert-RevertRecord {
+    param([hashtable] $Action)
+    $id = [string]$Action.item.id
+    if ($id -notmatch '^[\w.-]+\z') { throw "Invalid tweak id in history: $id" }
+    foreach ($path in $Action.undoPayload, $Action.redoPayload) {
+        if ($path -and -not (Test-PayloadPath $path)) { throw "Unsupported payload in history: $path" }
+    }
+}
+
 function Restore-BackupText {
     # Three-way, like the entries. $false means somebody changed the file since.
     param([hashtable] $Action, [string] $Id)
     $before = $Action.backupBefore
-    $now = Read-BackupText $Id
-    if ($Action.backupRecorded -and $before -ceq $Action.backupAfter) { return $true }
-    if ($now -ceq $before) { return $true }
-    if ($Action.backupRecorded -and $now -cne $Action.backupAfter) { return $false }
+    $verdict = Get-BackupVerdict $Action (Read-BackupText $Id)
+    if ($verdict -ne 'restore') { return ($verdict -ne 'changed') }
     $file = Get-TweakBackupPath $Id
     if ($null -eq $before) { [IO.File]::Delete($file) } else { Write-AtomicFile -Path $file -Text $before }
     if ($Journal) { $Journal.Changed++ }
@@ -369,17 +427,10 @@ function Invoke-RevertAction {
     $id = [string]$Action.item.id
     $name = Get-ItemProp $Action.item 'name' $id
     Write-Log "Restoring: $name" 'step'
-    if ($id -notmatch '^[\w.-]+\z') { throw "Invalid tweak id in history: $id" }
-
+    Assert-RevertRecord $Action
     $entries = @($Action.entries)
-    $perUser = $entries | Where-Object {
-        $_.before.kind -eq 'registry' -and $_.before.path -match '^(Registry::)?(HKCU|HKEY_CURRENT_USER)\b'
-    }
-    if ($perUser -and $Source.userSid -ne (Get-CurrentSid)) {
+    if (Test-OtherUserAction $Source $Action) {
         throw 'it changed settings of another user account. Restore it while signed in as that user.'
-    }
-    foreach ($path in $Action.undoPayload, $Action.redoPayload) {
-        if ($path -and -not (Test-PayloadPath $path)) { throw "Unsupported payload in history: $path" }
     }
 
     $now = @(foreach ($entry in $entries) { @{ State = Get-EntryState $entry.before } })
@@ -391,13 +442,11 @@ function Invoke-RevertAction {
     try {
         for ($i = 0; $i -lt $entries.Count; $i++) {
             $before = $entries[$i].before
-            $after = $entries[$i].after
-            $current = $now[$i].State
             $label = Get-EntryLabel $before
-            if (-not $current) { Write-Log "  $label no longer exists, skipped" 'warn'; continue }
-            if ($after -and (Test-StateEqual $before $after)) { continue }
-            if (Test-StateEqual $current $before) { continue }
-            if ($after -and -not (Test-StateEqual $current $after)) {
+            $verdict = Get-EntryVerdict $entries[$i] $now[$i].State
+            if ($verdict -eq 'gone') { Write-Log "  $label no longer exists, skipped" 'warn'; continue }
+            if ($verdict -in 'untouched', 'same') { continue }
+            if ($verdict -eq 'changed') {
                 Write-Log "  $label was changed after that run, left alone" 'warn'
                 $problems += "$label changed since"
                 continue
@@ -442,6 +491,174 @@ function Set-RestoredFlags {
         Save-Operation $op
         $flag = -not $flag
     }
+}
+
+# --- what a restore would do (read only) -------------------------------------
+
+function Get-PreviewEntryState {
+    # Like Get-EntryState, but powercfg would mean two processes per look, and
+    # Get-ScheduledTask takes the better part of a second for each task.
+    param([hashtable] $Entry)
+    if ($Entry.kind -eq 'powerplan') {
+        $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+        $active = [string](Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).ActivePowerScheme
+        if ($active) {
+            return @{ kind = 'powerplan'; active = $active.ToLower()
+                      owned = (Test-Path -LiteralPath "$key\5f66e6c6-3982-4520-8794-a7df2b601915") }
+        }
+    }
+    if ($Entry.kind -eq 'task') {
+        try {
+            $service = New-Object -ComObject Schedule.Service
+            $service.Connect()
+            $task = $service.GetFolder('\').GetTask($Entry.name.TrimStart('\'))
+            return @{ kind = 'task'; name = $Entry.name; enabled = [bool]$task.Enabled }
+        } catch {
+            # No such file, no such folder: there is no such task.
+            if ($_.Exception.GetBaseException().HResult -in -2147024894, -2147024893) { return }
+        }
+    }
+    Get-EntryState $Entry
+}
+
+function Get-TweakPreview {
+    param([hashtable] $Operation, [hashtable] $Action)
+    $view = @{ State = 'unknown'; Before = 'unknown'; After = 'unknown'; Partly = $false }
+    $entries = @($Action.entries)
+    $other = Test-OtherUserAction $Operation $Action
+    $now = @()
+    $readable = $true
+    if (-not $entries.Count) {
+        if (-not $Action.item.capture) { $view.After = Get-TweakState $Action.item }
+    } else {
+        $view.Before = Get-TweakState $Action.item -Known @($entries | ForEach-Object { $_.before })
+        if (-not $other) {
+            try {
+                $now = @(foreach ($entry in $entries) { @{ State = Get-PreviewEntryState $entry.before } })
+                $view.After = Get-TweakState $Action.item -Known @($now | ForEach-Object { $_.State })
+            } catch { $readable = $false }
+        }
+    }
+    foreach ($key in 'Before', 'After') { if (-not $view[$key]) { $view[$key] = 'unknown' } }
+
+    $view.State = if ($Action.restored) { 'restored' }
+        elseif (-not (Test-ActionRestorable $Action)) { 'nothing' }
+        elseif ($other) { 'otheruser' }
+        elseif (-not $readable) { 'unknown' }
+        elseif (-not $entries.Count) { if ($Action.undoPayload) { 'restorable' } else { 'nothing' } }
+        else {
+            Assert-RevertRecord $Action
+            $found = @(for ($i = 0; $i -lt $entries.Count; $i++) { Get-EntryVerdict $entries[$i] $now[$i].State })
+            if ($found -contains 'restore') {
+                # A restore puts back what it can and then reports the rest.
+                $view.Partly = $found -contains 'changed' -or
+                    (Get-BackupVerdict $Action (Read-BackupText ([string]$Action.item.id))) -eq 'changed'
+                'restorable'
+            }
+            elseif ($found -contains 'changed') { 'changed' }
+            elseif ($found -contains 'same') { 'same' }
+            elseif ($found -contains 'gone') { 'unknown' }
+            else { 'nothing' }
+        }
+    $view
+}
+
+function Get-AppPreviewState {
+    # -Apps are the catalog apps with their current 'installed'.
+    param([hashtable] $Action, [hashtable] $ById)
+    if ($Action.kind -notin 'install', 'uninstall') { return 'never' }
+    if ($Action.restored) { return 'restored' }
+    if ($Action.status -in 'pending', 'skipped') { return 'nothing' }
+    $app = $ById[[string]$Action.item.id]
+    if (-not (Test-ActionRestorable $Action)) {
+        if ($Action.kind -eq 'uninstall' -and $Action.installedBefore -eq $true -and $Action.installedAfter -ne $true) { return 'never' }   # Store only
+        # Certain only when both looks at the PC gave an answer, and the same one.
+        if ($null -ne $Action.installedBefore -and $Action.installedBefore -eq $Action.installedAfter) { return 'nothing' }
+        return 'unknown'
+    }
+    if (-not $app -or -not $app.ContainsKey('installed')) { return 'unknown' }
+    if ((Test-PlanAppPresent $app) -ne ($Action.kind -eq 'install')) { return 'same' }
+    if ($Action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $app)) { return 'never' }
+    'restorable'
+}
+
+function Get-RestorePreview {
+    <#  One entry per action, in run order: @{ Index; Kind; Item; State }, and for
+        tweaks Before, After (the state before that run and now) and Partly (only
+        some of it can be restored). Reads only and never throws. #>
+    param([hashtable] $Operation, [object[]] $Apps)
+    if (-not $Operation -or $Operation.unreadable) { return }
+    $byId = Get-PlanAppIndex $Apps
+    $index = 0
+    foreach ($action in @($Operation.actions)) {
+        $tweak = $action.kind -in 'tweak', 'untweak', 'revert'
+        $view = @{ State = 'unknown' }
+        try { $view = if ($tweak) { Get-TweakPreview $Operation $action } else { @{ State = Get-AppPreviewState $action $byId } } }
+        catch { if ($tweak) { $view = @{ State = 'unknown'; Before = 'unknown'; After = 'unknown'; Partly = $false } } }
+        $view.Index = $index++
+        $view.Kind = [string]$action.kind
+        $view.Item = $action.item
+        $view
+    }
+}
+
+function Get-HistorySummary {
+    # The numbers a row of the history is written from.
+    param([hashtable] $Operation, [object[]] $Preview)
+    $sum = @{ Tweaks = 0; Apps = 0; Scripts = 0; Updates = 0; Failed = 0; UndoTweaks = 0; ChangedTweaks = 0
+              RestoredTweaks = 0; RemoveApps = @(); ReinstallApps = @(); Retry = 0 }
+    if (-not $Operation -or $Operation.unreadable) { return $sum }
+    # What a run was at when it died counts as failed, as the next run will mark it.
+    $bad = @('failed'; if ((Get-OperationStatus $Operation) -eq 'interrupted') { 'running' })
+    $sum.Failed = @($Operation.actions | Where-Object { $_.status -in $bad }).Count
+    $sum.Retry = @(Get-RetryActions $Operation).Count
+    foreach ($entry in $Preview) {
+        switch ($entry.Kind) {
+            'script' { $sum.Scripts++ }
+            'update' { $sum.Apps++; $sum.Updates++ }
+            { $_ -in 'install', 'uninstall' } {
+                $sum.Apps++
+                if ($entry.State -ne 'restorable') { continue }
+                $list = if ($entry.Kind -eq 'install') { 'RemoveApps' } else { 'ReinstallApps' }
+                if ($sum[$list] -notcontains $entry.Item.id) { $sum[$list] += [string]$entry.Item.id }
+            }
+            { $_ -in 'tweak', 'untweak', 'revert' } {
+                $sum.Tweaks++
+                switch ($entry.State) {
+                    'restorable' { $sum.UndoTweaks++ }
+                    'changed'    { $sum.ChangedTweaks++ }
+                    'restored'   { $sum.RestoredTweaks++ }
+                }
+            }
+        }
+    }
+    $sum
+}
+
+function Get-AppReversalSteps {
+    <#  Plan steps that take out what the run installed and bring back what it
+        removed. -> @{ Steps; Missing = @(@{ Id; Name }) }, Missing being apps
+        the catalog no longer has: what the history says about them is old. #>
+    param([hashtable] $Operation, [object[]] $Preview, [object[]] $Apps)
+    $byId = Get-PlanAppIndex $Apps
+    $steps = @{}
+    $order = @()
+    $missing = @()
+    foreach ($entry in $Preview) {
+        if ($entry.Kind -notin 'install', 'uninstall') { continue }
+        $id = [string]$entry.Item.id
+        if ($steps.ContainsKey($id)) { continue }
+        if (-not $byId[$id]) {
+            if (Test-ActionRestorable @($Operation.actions)[$entry.Index]) {
+                $steps[$id] = $null
+                $missing += @{ Id = $id; Name = [string](Get-ItemProp $entry.Item 'name' $id) }
+            }
+        } elseif ($entry.State -eq 'restorable') {
+            $steps[$id] = @{ Kind = $(if ($entry.Kind -eq 'install') { 'uninstall' } else { 'install' }); Item = $byId[$id] }
+            $order += $id
+        }
+    }
+    @{ Steps = @($order | ForEach-Object { $steps[$_] }); Missing = $missing }
 }
 
 # --- retry -------------------------------------------------------------------

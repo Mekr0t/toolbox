@@ -8,34 +8,6 @@
 
 $MaxIconPath = 1024   # characters; whatever is longer is not looked at
 
-function Resolve-LocalFile {
-    <#  -> the path, when it is rooted on a local fixed drive and nothing on the
-        way is a link: a link can lead to a share, and merely opening one hands
-        over the user's credentials. Looked at one level at a time, so that a
-        link is seen before anything behind it is touched. #>
-    param([string] $Path)
-    try {
-        if ($Path.Length -gt $MaxIconPath) { return }
-        $text = $Path.Replace('/', '\')
-        # No UNC, \\?\, \\.\, relative path or alternate stream gets past this.
-        if ($text -notmatch '^[A-Za-z]:\\' -or $text.IndexOf(':', 2) -ge 0) { return }
-        $parts = @($text.Substring(3).Split('\') | Where-Object { $_ })
-        if (-not $parts.Count) { return }
-        foreach ($part in $parts) {
-            # "..", and names Windows would silently turn into something else.
-            if ($part -match '[. ]$' -or $part -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])\s*(\.|$)') { return }
-        }
-        # A mapped drive answers Network here without being contacted.
-        if ([IO.DriveInfo]::new($text.Substring(0, 3)).DriveType -ne 'Fixed') { return }
-        $current = $text.Substring(0, 2)
-        foreach ($part in $parts) {
-            $current = "$current\$part"
-            if ([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) { return }
-        }
-        $current
-    } catch { }
-}
-
 function Get-IconLocation {
     <#  A DisplayIcon value ("C:\x.exe",0 or C:\x.dll,-101 or a plain path,
         variables allowed) -> @{ Path; Index } of a file that may be read. #>

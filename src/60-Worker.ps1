@@ -25,6 +25,7 @@ $WorkerFunctions = @(
     'Get-ToolboxMutexName', 'New-ToolboxMutex', 'Enter-ToolboxMutex', 'Set-InterruptedOperations', 'Read-BackupText',
     'Start-JournalEntries', 'Complete-JournalEntries', 'Test-StateEqual', 'Get-EntryLabel', 'Test-PayloadPath',
     'Test-ItemPayloads', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Get-RestorePlan', 'Restore-BackupText',
+    'Get-EntryVerdict', 'Get-BackupVerdict', 'Test-OtherUserAction', 'Assert-RevertRecord',
     'Invoke-RevertAction', 'Set-RestoredFlags', 'Test-QueryGone', 'Wait-StoppedQueries',
     'Start-Attempt', 'Set-AttemptResult', 'Set-AttemptError', 'Get-ErrorKind', 'Read-ExitMessage', 'Set-RecordResult',
     'Get-CodeText', 'Get-InstallerKey', 'Get-FailureKey', 'Get-FailureInfo', 'Get-FailureLine',
@@ -86,6 +87,14 @@ $WorkerBody = {
         $sourceId = $null
         $kind = 'run'
         $title = $PlanTitle
+        foreach ($request in $RetryRequest, $RestoreRequest) {
+            if (-not $request -or [IO.File]::Exists((Get-OperationPath $request.Id))) { continue }
+            $Sync.Failed = 1
+            $Sync.Status = 'This history entry was deleted'
+            $Sync.Error = $Sync.Status
+            Write-Log "$($request.Id) is no longer in the history. Nothing was changed." 'err'
+            return
+        }
         if ($RetryRequest) {
             $retried = Read-Operation $RetryRequest.Id
             $Plan = @(Get-RetryPlan -Operation $retried -Catalog $Toolbox.Manifest)
@@ -95,7 +104,10 @@ $WorkerBody = {
         if ($RestoreRequest) {
             # Read under the mutex, so the plan cannot be stale.
             $source = Read-Operation $RestoreRequest.Id
-            $restorePlan = Get-RestorePlan $source ([bool]$RestoreRequest.Apps)
+            # Only the key counts: a selection that came out empty is not "everything".
+            $part = @{}
+            if ($RestoreRequest.ContainsKey('Only')) { $part.Only = @($RestoreRequest.Only) }
+            $restorePlan = Get-RestorePlan $source ([bool]$RestoreRequest.Apps) @part
             foreach ($note in $restorePlan.Notes) { Write-Log $note.Text $note.Level }
             $Plan = @($restorePlan.Steps)
             $kind = 'restore'
@@ -107,7 +119,7 @@ $WorkerBody = {
         $Sync.Total = $total
         if ($source -and -not $total) {
             $Sync.Progress = 100
-            if (-not $RestoreRequest.Apps -and (Get-RestorePlan $source $true).Steps.Count) {
+            if (-not $part.Count -and -not $RestoreRequest.Apps -and (Get-RestorePlan $source $true).Steps.Count) {
                 $Sync.Status = 'Only apps are left to restore'
                 Write-Log "Only apps are left to restore, and they were not included. TOOLBOX_RESTORE_APPS='1' includes them." 'warn'
                 return
@@ -438,9 +450,10 @@ $WorkerBody = {
 }
 
 function Start-ToolboxPlan {
-    <#  -Plan runs catalog actions. -Restore @{ Id; Apps } restores a recorded
-        operation instead and -Retry @{ Id } repeats what failed in one; the
-        worker builds those plans itself. -RestorePoint creates one before a -Plan
+    <#  -Plan runs catalog actions. -Restore @{ Id; Apps; Only } restores a
+        recorded operation instead, or with Only (action indexes) just those of
+        its actions, and -Retry @{ Id } repeats what failed in one; the worker
+        builds those plans itself. -RestorePoint creates one before a -Plan
         changes anything. #>
     param([object[]] $Plan, [string] $Title, [hashtable] $Restore, [hashtable] $Retry, [bool] $RestorePoint)
     if (-not $Restore -and -not $Retry -and (-not $Plan -or $Plan.Count -eq 0)) { Write-Log 'Nothing selected.' 'warn'; return $false }
