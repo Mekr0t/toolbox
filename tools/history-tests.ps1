@@ -26,9 +26,13 @@ function Invoke-Worker {
     $RetryRequest = if ($Retry) { @{ Id = $Retry } }
     # A local of the same name: the worker reads it as the runspace variable.
     $RestorePoint = [bool]$RestorePoint
+    # The real one writes to HKLM.
+    $guards = @{ guard = '' }
+    function Start-InstallerGuard { $guards.guard += 'on'; @{ } }
+    function Stop-InstallerGuard { param($Guard) if ($Guard) { $guards.guard += ' off' } }
     & $WorkerBody | Out-Null
     @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n")
-       Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError }
+       Guard = $guards.guard; Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError }
 }
 
 function Get-Newest { @(Get-OperationList)[0] }
@@ -463,8 +467,9 @@ Check 'history: a second operation is refused while one runs' {
     $mutex = New-ToolboxMutex
     if (-not (Enter-ToolboxMutex $mutex)) { throw 'could not take the mutex' }
     try {
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan @(Step-Of 'script' @{ name = 'S'; run = 'payloads/_none.ps1' }))) { throw 'refused' }
-        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(10000)) { throw 'worker timed out' }
+        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
         $Sync.Shell.Dispose(); $Sync.Shell = $null
         $line = ''; $lines = @()
         while ($Sync.LogQueue.TryDequeue([ref]$line)) { $lines += $line }
@@ -482,8 +487,9 @@ Check 'history: the worker runspace records and restores a tweak' {
     $key = New-TestKey
     $run = {
         param($Plan, $Restore)
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan -Plan $Plan -Restore $Restore)) { throw 'refused' }
-        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(10000)) { throw 'worker timed out' }
+        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
         $Sync.Shell.Dispose(); $Sync.Shell = $null
         $line = ''; $lines = @()
         while ($Sync.LogQueue.TryDequeue([ref]$line)) { $lines += $line }

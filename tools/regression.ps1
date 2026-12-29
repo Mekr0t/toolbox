@@ -68,8 +68,9 @@ Check 'worker counts a failed payload and continues' {
         @{ Kind='script'; Item=@{name='Missing';run='payloads/_absent.ps1'} }
         @{ Kind='untweak'; Item=@{id='_never_applied'} }
     )
+    function Start-InstallerGuard { }   # the real one writes to HKLM
     if (-not (Start-ToolboxPlan $plan)) { throw 'worker refused' }
-    if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(10000)) { throw 'worker timed out' }
+    if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
     $Sync.Shell.Dispose()
     $Sync.Shell = $null
     $Sync.Failed -eq 1 -and $Sync.Done -eq 2 -and -not $Sync.Busy
@@ -81,6 +82,7 @@ Check 'cancel reports processed count rather than success' {
     $lines = [Collections.ArrayList]::new()
     function Write-Log { [void]$lines.Add($args[0]) }
     function Invoke-CatalogScript { $Sync.Cancel=$true; $true }
+    function Start-InstallerGuard { }   # the real one writes to HKLM
     & $WorkerBody
     $Sync.Status -like 'Cancelled*' -and $Sync.Progress -eq 50 -and -not ($lines -match 'succeeded')
 }

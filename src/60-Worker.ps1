@@ -8,7 +8,7 @@ $WorkerFunctions = @(
     'Write-Log', 'Set-Status', 'Test-Cmd', 'Get-RemoteText', 'Invoke-Cli', 'Invoke-CheckedCli',
     'ConvertTo-Hashtable', 'Get-ItemProp', 'Remove-Bom', 'Get-TextHash', 'Assert-ContentHash',
     'Get-WingetPath', 'Initialize-Winget', 'Install-ViaWinget', 'Uninstall-ViaWinget',
-    'Register-RestartCode', 'Update-ViaWinget', 'Update-CatalogApp', 'Get-AppWingetId',
+    'Register-RestartCode', 'Start-InstallerGuard', 'Stop-InstallerGuard', 'Update-ViaWinget', 'Update-CatalogApp', 'Get-AppWingetId',
     'Get-RequiredIds', 'Expand-Requirements', 'Test-ActionRetryable', 'Get-RetryActions', 'Get-RetryPlan', 'Get-OperationStatus',
     'Initialize-Choco', 'Install-ViaChoco', 'Uninstall-ViaChoco',
     'Get-ScoopShim', 'Initialize-Scoop', 'Install-ViaScoop', 'Uninstall-ViaScoop',
@@ -42,6 +42,7 @@ $WorkerBody = {
     $Journal = $null
     $mutex = $null
     $held = $false
+    $guard = $null
     $operation = $null
     try {
         if (-not (Wait-StoppedQueries)) {
@@ -228,6 +229,10 @@ $WorkerBody = {
         $index = 0
         $failed = 0
         Write-Log "--- starting $total task(s) ---" 'step'
+        # Scripts too: one of them updates every app.
+        if (-not $Toolbox.DryRun -and @($Plan | Where-Object { $_.Kind -in $appKinds -or $_.Kind -eq 'script' }).Count) {
+            $guard = Start-InstallerGuard
+        }
 
         foreach ($action in $Plan) {
             if ($Sync.Cancel) { Write-Log 'Cancelled by user.' 'warn'; break }
@@ -369,6 +374,7 @@ $WorkerBody = {
         if ($operation) { $operation.status = 'failed' }
         Write-Log "Worker failed: $_" 'err'
     } finally {
+        Stop-InstallerGuard $guard
         if ($operation) {
             foreach ($record in $operation.actions) {
                 if ($record.status -eq 'pending') { $record.status = 'skipped' }

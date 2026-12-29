@@ -228,6 +228,7 @@ Check 'worker runs a plan end to end' {
     Set-Content $probe -Value "Write-Log '  selftest payload ran' 'ok'" -Encoding UTF8
     try {
         $plan = @(@{ Kind = 'script'; Item = @{ id = '_selftest'; name = 'Self test'; run = 'payloads/_selftest.ps1' } })
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan -Plan $plan)) { throw 'Start-ToolboxPlan refused the plan' }
 
         $deadline = (Get-Date).AddSeconds(30)

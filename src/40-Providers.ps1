@@ -18,6 +18,43 @@ function Register-RestartCode {
     Write-Log '  restart required to finish' 'warn'
 }
 
+function Start-InstallerGuard {
+    <#  A silent MSI closes every program that has one of its files open. That
+        can be Toolbox itself: WinFsp for one is loaded into whatever looks at
+        network drives, and removing it ended the run halfway. This policy of
+        Windows Installer makes it ask for a restart instead. The key is made
+        volatile, so it is gone after a restart even when Toolbox was killed.
+        -> what Stop-InstallerGuard needs, or nothing when there is nothing to undo. #>
+    param([Microsoft.Win32.RegistryKey] $Root = [Microsoft.Win32.Registry]::LocalMachine,
+          [string] $Path = 'SOFTWARE\Policies\Microsoft\Windows\Installer')
+    $name = 'DisableAutomaticApplicationShutdown'
+    try {
+        $key = $Root.OpenSubKey($Path, $true)
+        $made = -not $key
+        if ($made) { $key = $Root.CreateSubKey($Path, 'ReadWriteSubTree', 'Volatile') }
+        try {
+            $before = $key.GetValue($name)
+            if ($before -eq 1) { return }
+            $key.SetValue($name, 1, 'DWord')
+        } finally { $key.Dispose() }
+        @{ Root = $Root; Path = $Path; Name = $name; Made = $made; Before = $before }
+    } catch { Write-Log "  installers may close open programs: $($_.Exception.Message)" 'dim' }
+}
+
+function Stop-InstallerGuard {
+    param([hashtable] $Guard)
+    if (-not $Guard) { return }
+    try {
+        $key = $Guard.Root.OpenSubKey($Guard.Path, $true)
+        if (-not $key) { return }
+        try {
+            if ($null -ne $Guard.Before) { $key.SetValue($Guard.Name, $Guard.Before, 'DWord') } else { $key.DeleteValue($Guard.Name, $false) }
+            $empty = -not $key.ValueCount -and -not $key.SubKeyCount
+        } finally { $key.Dispose() }
+        if ($Guard.Made -and $empty) { $Guard.Root.DeleteSubKey($Guard.Path, $false) }
+    } catch { Write-Log "  the installer policy was not put back: $($_.Exception.Message)" 'warn' }
+}
+
 function Get-WingetPath {
     $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }

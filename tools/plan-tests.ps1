@@ -396,3 +396,42 @@ Check 'plan: the runspace gets the restore point switch and reports it' {
     $Sync.RestorePoint -eq 'failed' -and $Sync.RestorePointError -match 'no restore-point' -and
     -not $Sync.Started -and $Sync.Failed -eq 1 -and -not $Sync.Busy -and -not @(Get-ChildItem -LiteralPath $Toolbox.HistoryDir).Count
 }
+
+Check 'plan: installers may not close programs during a run, and only then' {
+    $root = [Microsoft.Win32.Registry]::CurrentUser
+    $base = 'Software\ToolboxTest-' + [guid]::NewGuid()
+    $name = 'DisableAutomaticApplicationShutdown'
+    $read = { param($Path) $key = $root.OpenSubKey($Path); if (-not $key) { return 'no key' }; try { "$($key.GetValue($name))" } finally { $key.Dispose() } }
+    try {
+        $root.CreateSubKey($base).Dispose()
+        # No key before: made for the run, and one that a restart would remove.
+        $guard = Start-InstallerGuard $root "$base\a"
+        Assert-Text (& $read "$base\a") '1'
+        $kept = try { $root.CreateSubKey("$base\a\sub").Dispose(); 'permanent' } catch { 'volatile' }
+        Assert-Text $kept 'volatile'
+        Stop-InstallerGuard $guard
+        Assert-Text (& $read "$base\a") 'no key'
+        # The policy of a company stays as it was, with everything beside it.
+        $key = $root.CreateSubKey("$base\b"); $key.SetValue('Other', 5); $key.SetValue($name, 0, 'DWord')
+        $guard = Start-InstallerGuard $root "$base\b"
+        Assert-Text (& $read "$base\b") '1'
+        Stop-InstallerGuard $guard
+        Assert-Text "$(& $read "$base\b") $($key.GetValue('Other'))" '0 5'
+        $key.SetValue($name, 1, 'DWord')
+        if (Start-InstallerGuard $root "$base\b") { throw 'would take back a policy that was on' }
+        $key.DeleteValue($name)
+        Stop-InstallerGuard (Start-InstallerGuard $root "$base\b")
+        Assert-Text "$(& $read "$base\b") $($key.GetValue('Other'))" ' 5'
+        $key.Dispose()
+    } finally { $root.DeleteSubKeyTree($base, $false) }
+
+    $Toolbox = New-PointSandbox
+    . $PointMocks
+    $app = Step-Of 'install' $Toolbox.Manifest.apps[0]
+    Assert-Text (Invoke-Worker $app).Guard 'on off'
+    function Install-CatalogApp { throw 'broken' }
+    Assert-Text (Invoke-Worker $app).Guard 'on off'
+    $Toolbox.DryRun = $true
+    Assert-Text (Invoke-Worker $app).Guard ''
+    $true
+}
