@@ -79,7 +79,8 @@ function Update-CatalogApp {
     param([hashtable] $App)
     $name = Get-ItemProp $App 'name' (Get-ItemProp $App 'id' '?')
     $id = Get-AppWingetId $App
-    if (-not $id) { Write-Log "$name has no winget source, so it cannot be updated" 'err'; return $false }
+    Start-Attempt 'winget'
+    if (-not $id) { Set-AttemptError 'it has no winget source'; Write-Log "$name has no winget source, so it cannot be updated" 'err'; return $false }
     Write-Log "Updating $name" 'step'
     # No fallback: a second package manager would install a second copy.
     if (Update-ViaWinget -Id $id) { return $true }

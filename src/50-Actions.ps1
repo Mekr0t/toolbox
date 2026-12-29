@@ -15,8 +15,8 @@ function Invoke-InstallStep {
         'scoop'    { return Install-ViaScoop    -Id $id -ExtraArgs $args }
         'download' { return Install-ViaDownload -Url (Get-ItemProp $Step 'url' '') -ExtraArgs $args -FileName (Get-ItemProp $Step 'file' $null) }
         'script'   { return Invoke-Payload      -Path (Get-ItemProp $Step 'path' '') }
-        'appx'     { Write-Log '  appx entries are removal-only - reinstall from the Microsoft Store' 'warn'; return $false }
-        default    { Write-Log "unknown install type '$type'" 'err'; return $false }
+        'appx'     { Set-AttemptError 'it can only be reinstalled from the Microsoft Store'; Write-Log '  appx entries are removal-only - reinstall from the Microsoft Store' 'warn'; return $false }
+        default    { Set-AttemptError 'unknown install type'; Write-Log "unknown install type '$type'" 'err'; return $false }
     }
 }
 
@@ -31,7 +31,7 @@ function Invoke-UninstallStep {
         'scoop'  { return Uninstall-ViaScoop  -Id $id -ExtraArgs $args }
         'appx'   { return Uninstall-ViaAppx   -Id $id -ExtraArgs $args }
         'script' { return Invoke-Payload      -Path (Get-ItemProp $Step 'path' '') }
-        default  { Write-Log "cannot uninstall via '$type'" 'warn'; return $false }
+        default  { Set-AttemptError 'it cannot uninstall'; Write-Log "cannot uninstall via '$type'" 'warn'; return $false }
     }
 }
 
@@ -54,10 +54,12 @@ function Install-CatalogApp {
     Write-Log "Installing $name" 'step'
     foreach ($step in $steps) {
         $type = Get-ItemProp $step 'type' 'winget'
+        Start-Attempt $type
         try {
             if (Invoke-InstallStep $step $Reinstall) { Write-Log "$name installed (via $type)" 'ok'; return $true }
             Write-Log "$name : $type failed, trying next source" 'warn'
         } catch {
+            Set-AttemptError $_
             Write-Log "$name : $type errored - $($_.Exception.Message)" 'warn'
         }
     }
@@ -72,9 +74,11 @@ function Uninstall-CatalogApp {
     $steps = @(Get-ItemProp $App 'uninstall' (Get-ItemProp $App 'install' @()))
     Write-Log "Removing $name" 'step'
     foreach ($step in $steps) {
+        Start-Attempt (Get-ItemProp $step 'type' 'winget')
         try {
             if (Invoke-UninstallStep $step) { Write-Log "$name removed" 'ok'; return $true }
         } catch {
+            Set-AttemptError $_
             Write-Log "$name : $($_.Exception.Message)" 'warn'
         }
     }

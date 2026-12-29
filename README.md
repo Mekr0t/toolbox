@@ -479,6 +479,8 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 * Scripts cannot be restored.
 * Per-user (`HKCU`) settings can only be restored by the account that made them.
 * Files that cannot be read are listed as such and never deleted.
+* Every action also records how long it took, the source it used, its exit code
+  and, when it failed, the reason. The listing shows the cause of a failure.
 
 ## Updates
 
@@ -582,6 +584,9 @@ presets, and the build warns about presets pointing at ids that no longer exist.
 the app adds the missing ones in front of it; if one fails, the apps that need it
 are not attempted. Uninstalling a required app only warns. `build.ps1` fails on
 unknown ids, self references and cycles.
+
+`"fix": "install-wsl"` names a script (by id) that may help when the app fails to
+install. It is only offered, never run. `build.ps1` fails on an unknown one.
 
 ### Already-installed detection
 
@@ -818,6 +823,7 @@ the load order:
 | `58-Lists.ps1` | import and export of own lists |
 | `59-Plan.ps1` | the change plan: steps, requirements, conflicts, presets |
 | `60-Worker.ps1` | the background runspace |
+| `61-Failures.ps1` | why a step failed, the live steps and the summary of a run |
 | `65-Updates.ps1` | the window's background update query |
 | `69-Icons.ps1` | icon and logo path data |
 | `70-Styles.ps1` | control templates |
@@ -868,7 +874,7 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
 `history`, `history-front`, `release`, `apps`, `apps-front`, `apps-headless`,
-`apps-lists`, `plan`, `texts`, `window`, `window-lists`, `window-plan`)
+`apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`, `window-plan`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for

@@ -104,11 +104,13 @@ function Invoke-Cli {
                     ForEach-Object { Write-Log "  $_" 'dim' }
             }
         }
+        $text = (Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue) + "`n" +
+                (Get-Content -LiteralPath $err -Raw -ErrorAction SilentlyContinue)
+        Set-AttemptResult $code $text
         return [pscustomobject]@{
             ExitCode = $code
             Success  = ($SuccessCodes -contains $code)
-            Output   = ((Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue) + "`n" +
-                        (Get-Content -LiteralPath $err -Raw -ErrorAction SilentlyContinue))
+            Output   = $text
         }
     } finally {
         Remove-Item $out, $err -Force -ErrorAction SilentlyContinue

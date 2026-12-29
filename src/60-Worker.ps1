@@ -25,7 +25,10 @@ $WorkerFunctions = @(
     'Get-ToolboxMutexName', 'New-ToolboxMutex', 'Enter-ToolboxMutex', 'Set-InterruptedOperations', 'Read-BackupText',
     'Start-JournalEntries', 'Complete-JournalEntries', 'Test-StateEqual', 'Get-EntryLabel', 'Test-PayloadPath',
     'Test-ItemPayloads', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Get-RestorePlan', 'Restore-BackupText',
-    'Invoke-RevertAction', 'Set-RestoredFlags', 'Test-QueryGone', 'Wait-StoppedQueries'
+    'Invoke-RevertAction', 'Set-RestoredFlags', 'Test-QueryGone', 'Wait-StoppedQueries',
+    'Start-Attempt', 'Set-AttemptResult', 'Set-AttemptError', 'Get-ErrorKind', 'Read-ExitMessage', 'Set-RecordResult',
+    'Get-CodeText', 'Get-InstallerKey', 'Get-FailureKey', 'Get-FailureInfo', 'Get-FailureLine',
+    'New-RunStep', 'Start-RunStep', 'Complete-RunStep'
 )
 
 function Get-WorkerPrelude {
@@ -44,6 +47,10 @@ $WorkerBody = {
     $held = $false
     $guard = $null
     $operation = $null
+    $endSteps = {
+        param([string] $Reason)
+        foreach ($live in @($Sync.Steps)) { if ($live.Status -eq 'pending') { Complete-RunStep $live 'skipped' $Reason } }
+    }
     try {
         if (-not (Wait-StoppedQueries)) {
             if ($Sync.Cancel) {
@@ -162,31 +169,52 @@ $WorkerBody = {
             $Plan = @(@($Plan | Where-Object $isPoint) + @($Plan | Where-Object { -not (& $isPoint) }))
         }
 
-        $pointMade = $false
+        # The whole run is set at once, so the window never sees half of it.
+        $script = $null
+        $pointStep = $null
         if ($RestorePoint -and -not $source -and -not $RetryRequest) {
+            $script = @(if ($Toolbox.Manifest) { $Toolbox.Manifest.scripts }) |
+                Where-Object { $_.id -eq 'restore-point' } | Select-Object -First 1
+            $pointStep = New-RunStep 'point' @{ id = 'restore-point'; name = $(if ($script) { $script.name } else { 'Restore point' }) }
+        }
+        # One per action of the plan. The script of the plan is the restore point.
+        $liveSteps = @(foreach ($step in $Plan) {
+            if ($pointStep -and @($step | Where-Object $isPoint).Count) { $pointStep } else { New-RunStep $step.Kind $step.Item }
+        })
+        $Sync.Steps = @(@($pointStep | Where-Object { $_ }) + @($liveSteps | Where-Object { $_.Kind -ne 'point' }))
+
+        $pointMade = $false
+        if ($pointStep) {
             if ($Toolbox.DryRun) {
                 Write-Log '[dry run] would create a restore point' 'warn'
+                Complete-RunStep $pointStep 'skipped' 'dry run' 0
             } else {
                 if (-not $Sync.Cancel) {
                     $Sync.Status = 'Creating a restore point'
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    Start-RunStep $pointStep
                     try {
-                        $script = @(if ($Toolbox.Manifest) { $Toolbox.Manifest.scripts }) |
-                            Where-Object { $_.id -eq 'restore-point' } | Select-Object -First 1
                         if (-not $script) { throw 'the catalog has no restore-point script' }
                         [void](Invoke-CatalogScript $script)
                         $pointMade = $true
                         $Sync.RestorePoint = 'created'
+                        Complete-RunStep $pointStep 'ok' '' ([Math]::Round($watch.Elapsed.TotalSeconds, 1))
                     } catch {
                         # No history entry: nothing was changed, and the window asks what now.
                         $Sync.RestorePoint = 'failed'
                         $Sync.RestorePointError = ([string]$_.Exception.Message -replace '\s*[\r\n]+\s*', ' ').Trim()
                         $Sync.Failed = 1
                         $Sync.Status = 'The restore point could not be created'
+                        $record = @{ kind = 'script'; status = 'failed'; item = @{ id = 'restore-point' } }
+                        Set-RecordResult $record @() $_
+                        $record.error = $Sync.RestorePointError
+                        Complete-RunStep $pointStep 'failed' '' ([Math]::Round($watch.Elapsed.TotalSeconds, 1)) (Get-FailureInfo $record)
                         Write-Log "The restore point could not be created: $($Sync.RestorePointError). Nothing was changed." 'err'
                         return
                     }
                 }
                 if ($Sync.Cancel) {
+                    & $endSteps 'cancelled'
                     $Sync.Status = 'Cancelled'
                     Write-Log 'Cancelled by user. Nothing was changed.' 'warn'
                     return
@@ -197,7 +225,7 @@ $WorkerBody = {
         if (-not $title) { $title = Get-PlanTitle $Plan }
         if (-not $Toolbox.DryRun) {
             $operation = New-Operation -Kind $kind -Title $title -SourceId $sourceId -Plan $Plan
-            if ($pointMade) { $operation.restorePoint = $true }
+            if ($pointMade) { $operation.restorePoint = $true; $operation.pointSeconds = $pointStep.Seconds }
             for ($i = 0; $i -lt $total; $i++) {
                 if (@($Plan)[$i].Kind -notin $appKinds) { continue }
                 $id = [string]@($Plan)[$i].Item.id
@@ -240,6 +268,9 @@ $WorkerBody = {
             $Sync.Started  = $true
             $Sync.Done     = $index
             $Sync.Progress = [int]((($index - 1) / [Math]::Max($total, 1)) * 100)
+            $live = $liveSteps[$index - 1]
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            if ($live.Kind -ne 'point') { Start-RunStep $live }
             $label = if ($action.Item -is [hashtable]) { $action.Item['name'] } else { '' }
             $Sync.Status = "[$index/$total] $label"
 
@@ -256,17 +287,20 @@ $WorkerBody = {
                 if ($present) { Write-Log "[dry run] $present" 'warn' }
                 elseif ($action.Missing) { Write-Log "[dry run] $label is no longer in the catalog" 'warn' }
                 else { Write-Log ('[dry run] would {0}: {1}' -f $verb, $label) 'warn' }
+                if ($live.Kind -ne 'point') { Complete-RunStep $live 'skipped' $(if ($present) { 'installed' } else { 'dry run' }) 0 }
                 continue
             }
 
             $record = if ($operation) { $operation.actions[$index - 1] }
             $Journal = if ($operation) { @{ Op = $operation; Action = $record; Changed = 0; BackupId = $null } }
+            $StepAttempts = New-Object Collections.ArrayList   # see 61-Failures
+            $problem = $null
             $success = $false
             $Sync.Reboot = $false
             try {
                 if ($record) {
                     $record.status = 'running'
-                    try { Save-Operation $operation }
+                    try { Save-Operation $operation; $Sync.OperationId = $operation.id }
                     catch { throw "history cannot be written, so nothing was changed: $($_.Exception.Message)" }
                 }
 
@@ -320,18 +354,26 @@ $WorkerBody = {
                     if ($record) { $record.status = if ($ok) { 'ok' } else { 'failed' } }
                 }
             } catch {
+                $problem = $_
                 $failed++
                 $Sync.Failed = $failed
-                if ($record) { $record.status = 'failed'; $record.error = [string]$_.Exception.Message }
+                if ($record) { $record.status = 'failed' }
                 if ($appId -and $action.Kind -eq 'install') { $broken[$appId] = $label }
                 Write-Log "$label : $($_.Exception.Message)" 'err'
             }
             if ($Sync.Reboot) {
                 if ($restart -notcontains $label) { [void]$restart.Add($label) }
                 if ($record) { $record.reboot = $true }
+                $live.Restart = $true
             }
 
             if (-not $record) { continue }
+            $record.seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
+            Set-RecordResult $record $StepAttempts $problem
+            $failure = Get-FailureInfo $record
+            if ($failure.Code) { Write-Log "  $(Get-FailureLine $failure)" 'err' }
+            if ($live.Kind -eq 'point') { $record.seconds = $live.Seconds }
+            else { Complete-RunStep $live $record.status ([string]$record.reason) $record.seconds $failure }
             if ($detectPending -and $appSteps[-1] -eq ($index - 1)) {
                 & $detectAfter
                 $detectPending = $false
@@ -357,6 +399,7 @@ $WorkerBody = {
 
         if ($index -lt $total) {
             if ($operation) { $operation.status = 'cancelled' }
+            & $endSteps 'cancelled'
             $Sync.Progress = [int](100 * $index / $total)
             $Sync.Status = "Cancelled ($index of $total processed)$note"
             Write-Log "--- Cancelled ($index of $total processed), $failed failed ---" 'warn'
@@ -372,6 +415,11 @@ $WorkerBody = {
         $Sync.Failed++
         $Sync.Status = 'Worker failed'
         if ($operation) { $operation.status = 'failed' }
+        foreach ($live in @($Sync.Steps)) {
+            if ($live.Status -ne 'running') { continue }
+            Complete-RunStep $live 'failed' '' $null (Get-FailureInfo @{ kind = $live.Kind; status = 'failed'; error = [string]$_.Exception.Message })
+        }
+        & $endSteps 'stopped'
         Write-Log "Worker failed: $_" 'err'
     } finally {
         Stop-InstallerGuard $guard
@@ -380,7 +428,7 @@ $WorkerBody = {
                 if ($record.status -eq 'pending') { $record.status = 'skipped' }
             }
             $operation.finished = [DateTime]::UtcNow.ToString('o')
-            try { Save-Operation $operation }
+            try { Save-Operation $operation; $Sync.OperationId = $operation.id }
             catch { Write-Log "could not save the history: $($_.Exception.Message)" 'warn' }
         }
         if ($held) { $mutex.ReleaseMutex() }
@@ -402,6 +450,7 @@ function Start-ToolboxPlan {
     $Sync.Total = @($Plan).Count; $Sync.Done = 0; $Sync.Failed = 0; $Sync.Error = ''
     $Sync.Reboot = $false; $Sync.Restart = @()
     $Sync.Started = $false; $Sync.RestorePoint = ''; $Sync.RestorePointError = ''
+    $Sync.Steps = @(); $Sync.OperationId = ''
 
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -414,7 +463,9 @@ function Start-ToolboxPlan {
     $rs.SessionStateProxy.SetVariable('RestoreRequest', $Restore)
     $rs.SessionStateProxy.SetVariable('RetryRequest', $Retry)
     $rs.SessionStateProxy.SetVariable('RestorePoint', $RestorePoint)
-    $rs.SessionStateProxy.SetVariable('WingetOk', $WingetOk)
+    foreach ($name in 'WingetOk', 'WingetErrors', 'InstallerErrors', 'FailureTexts') {
+        $rs.SessionStateProxy.SetVariable($name, (Get-Variable $name -ValueOnly))
+    }
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs

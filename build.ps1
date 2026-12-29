@@ -173,6 +173,9 @@ foreach ($set in @(@{ N = 'apps'; V = $apps }, @{ N = 'tweaks'; V = $tweaks }, @
 }
 
 Assert-Requirements $apps
+foreach ($app in $apps) {
+    if ($app.PSObject.Properties['fix'] -and $scripts.id -cnotcontains $app.fix) { throw "app '$($app.id)' has a 'fix' that is not a script: '$($app.fix)'" }
+}
 
 # presets referencing entries that no longer exist are a warning, not an error
 $known = @{ apps = $apps.id; tweaks = $tweaks.id; scripts = $scripts.id }

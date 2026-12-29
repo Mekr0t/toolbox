@@ -212,6 +212,11 @@ function Show-ToolboxHistory {
         $state = Get-RestoreState $op
         Write-Console 'info' ('{0}  {1}  {2,-11}  {3}  ({4}){5}' -f $op.id, (Get-OperationTime $op), (Get-OperationStatus $op),
             $op.title, (Get-OperationCounts $op), $(if ($state) { "  [$state]" }))
+        $bad = @($op.actions | Where-Object { $_.status -eq 'failed' -and $_.error })
+        if ($bad) {
+            Write-Console 'dim' ('  {0}: {1}{2}' -f (Get-ItemProp $bad[0].item 'name' ''), (Get-FailureLine (Get-FailureInfo $bad[0])),
+                $(if ($bad.Count -gt 1) { "  and $($bad.Count - 1) more" }))
+        }
     }
     Write-Console 'dim' "`nRestore one:  `$env:TOOLBOX_RESTORE='<id>' (or 'last'); irm $($Toolbox.BaseUrl) | iex"
     0

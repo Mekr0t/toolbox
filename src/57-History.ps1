@@ -99,7 +99,7 @@ function Get-JournalItem {
     $copy = @{}
     if ($Item -isnot [hashtable]) { return $copy }
     foreach ($key in 'id', 'name', 'install', 'uninstall', 'detect', 'registry', 'services',
-                     'tasks', 'apply', 'undo', 'capture', 'run') {
+                     'tasks', 'apply', 'undo', 'capture', 'run', 'fix') {
         if ($Item.ContainsKey($key)) { $copy[$key] = $Item[$key] }
     }
     $copy

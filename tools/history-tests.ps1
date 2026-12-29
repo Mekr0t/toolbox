@@ -32,7 +32,8 @@ function Invoke-Worker {
     function Stop-InstallerGuard { param($Guard) if ($Guard) { $guards.guard += ' off' } }
     & $WorkerBody | Out-Null
     @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n")
-       Guard = $guards.guard; Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError }
+       Guard = $guards.guard; Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError
+       Steps = @($Sync.Steps); OperationId = $Sync.OperationId }
 }
 
 function Get-Newest { @(Get-OperationList)[0] }

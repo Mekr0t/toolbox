@@ -84,6 +84,7 @@ function Initialize-Winget {
         Start-Sleep -Seconds 2
         if (Get-WingetPath) { Write-Log 'winget installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "winget bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -91,7 +92,7 @@ function Initialize-Winget {
 
 function Install-ViaWinget {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Winget)) { return $false }
+    if (-not (Initialize-Winget)) { Set-AttemptError 'winget is not available'; return $false }
     $argl = "install --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity $ExtraArgs"
     $r = Invoke-Cli -FilePath (Get-WingetPath) -Arguments $argl -SuccessCodes $WingetOk
     Register-RestartCode $r.ExitCode
@@ -101,7 +102,7 @@ function Install-ViaWinget {
 function Update-ViaWinget {
     param([string] $Id)
     $winget = Get-WingetPath
-    if (-not $winget) { Write-Log '  winget is not available' 'err'; return $false }
+    if (-not $winget) { Set-AttemptError 'winget is not available'; Write-Log '  winget is not available' 'err'; return $false }
     $argl = "upgrade --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"
     # not applicable, not newer, already installed: there is nothing to update
     $nothing = -1978335189, -1978335153, -1978335135
@@ -114,7 +115,7 @@ function Update-ViaWinget {
 function Uninstall-ViaWinget {
     param([string] $Id, [string] $ExtraArgs = '')
     $winget = Get-WingetPath
-    if (-not $winget) { return $false }
+    if (-not $winget) { Set-AttemptError 'winget is not available'; return $false }
     $argl = "uninstall --id $Id --exact --silent --accept-source-agreements --disable-interactivity $ExtraArgs"
     $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967)
     Register-RestartCode $r.ExitCode
@@ -133,6 +134,7 @@ function Initialize-Choco {
                     [Environment]::GetEnvironmentVariable('Path', 'User')
         if (Test-Cmd 'choco') { Write-Log 'Chocolatey installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "Chocolatey bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -140,7 +142,7 @@ function Initialize-Choco {
 
 function Install-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Choco)) { return $false }
+    if (-not (Initialize-Choco)) { Set-AttemptError 'choco is not available'; return $false }
     $r = Invoke-Cli -FilePath 'choco' -Arguments "install $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
     Register-RestartCode $r.ExitCode
     $r.Success
@@ -148,7 +150,7 @@ function Install-ViaChoco {
 
 function Uninstall-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Test-Cmd 'choco')) { return $false }
+    if (-not (Test-Cmd 'choco')) { Set-AttemptError 'choco is not available'; return $false }
     $r = Invoke-Cli -FilePath 'choco' -Arguments "uninstall $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
     Register-RestartCode $r.ExitCode
     $r.Success
@@ -172,6 +174,7 @@ function Initialize-Scoop {
         Invoke-Expression "& { $installer } -RunAsAdmin"
         if (Get-ScoopShim) { Write-Log 'Scoop installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "Scoop bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -179,14 +182,14 @@ function Initialize-Scoop {
 
 function Install-ViaScoop {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Scoop)) { return $false }
+    if (-not (Initialize-Scoop)) { Set-AttemptError 'scoop is not available'; return $false }
     (Invoke-Cli -FilePath (Get-ScoopShim) -Arguments "install $Id $ExtraArgs").Success
 }
 
 function Uninstall-ViaScoop {
     param([string] $Id, [string] $ExtraArgs = '')
     $shim = Get-ScoopShim
-    if (-not $shim) { return $false }
+    if (-not $shim) { Set-AttemptError 'scoop is not available'; return $false }
     (Invoke-Cli -FilePath $shim -Arguments "uninstall $Id $ExtraArgs").Success
 }
 
@@ -239,6 +242,7 @@ function Uninstall-ViaAppx {
             $removed++
         } catch {
             $failed++
+            Set-AttemptError $_
             Write-Log "  could not remove $($pkg.Name): $($_.Exception.Message)" 'warn'
         }
     }
@@ -252,6 +256,7 @@ function Uninstall-ViaAppx {
             $removed++
         } catch {
             $failed++
+            Set-AttemptError $_
             Write-Log "  could not deprovision package: $_" 'warn'
         }
     }

@@ -78,7 +78,8 @@
     "install": [
       { "type": "winget", "id": "Docker.DockerDesktop" },
       { "type": "choco",  "id": "docker-desktop" }
-    ]
+    ],
+    "fix": "install-wsl"
   },
   {
     "id": "winscp",
