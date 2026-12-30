@@ -58,6 +58,9 @@ function Sync-InstalledMarkers {
         the window is up (so startup stays instant) and again after every plan,
         because installing something is exactly what makes the markers stale. #>
     $summary = Update-InstalledState
+    # Installed since the last update check, which could not see it.
+    if ($Ui.UpdatesKnown -and -not $Ui.UpdateFailed -and @($Rows['apps'] | ForEach-Object { $_.Cb.Tag } | Where-Object {
+            $_['installed'] -and -not $_['update'] -and -not $_['updateChecked'] -and (Get-AppWingetId $_) }).Count) { $Ui.QueryDue = $true }
     Set-RowIcons -Changed
     Reset-FailedIcons
     Update-AppList

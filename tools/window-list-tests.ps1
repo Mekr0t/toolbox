@@ -1059,6 +1059,25 @@ Check 'window-lists: Store apps that could not be read are unknown, not absent' 
     (Get-ListRow $terminal.id).State.Text -eq 'Not installed' -and $Ui.PageSub.Text -match 'installed'
 }
 
+Check 'window-lists: an app a scan finds after the update check is asked about' {
+    $Toolbox = New-ListSandbox
+    . $QueryMocks
+    $there = @{ names = @('Alpha', 'Beta') }
+    function Get-InstalledIndex { , @($there.names | ForEach-Object { [pscustomobject]@{ Name = $_; Version = '1'; Icon = '' } }) }
+    $window = New-TestWindow
+    [void](Sync-InstalledMarkers)
+    if ($Ui.QueryDue) { throw 'due before any check' }
+    Invoke-UpdateCheck
+    [void](Sync-InstalledMarkers)
+    if ($Ui.QueryDue) { throw 'asked again for nothing' }
+    $there.names += 'Gamma'
+    [void](Sync-InstalledMarkers)
+    if (-not $Ui.QueryDue -or (Get-StateTip 'gamma') -cne "Installed`nLooking for updates") { throw "not asked: $(Get-StateTip 'gamma')" }
+    Invoke-UpdateCheck
+    [void](Sync-InstalledMarkers)
+    (Get-ListRow 'gamma').State.Text -eq 'Up to date' -and -not $Ui.QueryDue
+}
+
 Check 'window-lists: before the first scan nothing is said to be absent' {
     $Toolbox = New-ListSandbox
     foreach ($app in $Toolbox.Manifest.apps) { $app.Remove('installed'); $app.Remove('installedVersion') }
