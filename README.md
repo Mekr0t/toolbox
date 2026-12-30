@@ -15,7 +15,7 @@ Always include `https://`. Without it the one-liner fails on Windows PowerShell 
 
 - Install and uninstall apps, from winget, Chocolatey, Scoop or a direct download.
 - Apply and undo system tweaks, and run your own scripts.
-- Show a change plan first, and create a restore point before it runs.
+- Show a change plan first, with a restore point before it runs (on by default).
 - Install ready-made presets, and make your own.
 - Keep a history of every run, with undo and retry.
 - Back up tweaks, restore points and app lists.
@@ -25,7 +25,8 @@ Always include `https://`. Without it the one-liner fails on Windows PowerShell 
 
 ## Console
 
-Set the variables, then run the one-liner. Every variable is in [docs/console.md](docs/console.md).
+Set the variables, then run the one-liner. They stay set, so use a new PowerShell window for each example.
+The console shows no plan and makes no restore point by itself. Every variable is in [docs/console.md](docs/console.md).
 
 ```powershell
 $env:TOOLBOX_LIST='short'; irm https://tools.romansafranko.com | iex                 # what is there
