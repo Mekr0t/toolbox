@@ -1059,6 +1059,15 @@ Check 'window-lists: Store apps that could not be read are unknown, not absent' 
     (Get-ListRow $terminal.id).State.Text -eq 'Not installed' -and $Ui.PageSub.Text -match 'installed'
 }
 
+Check 'window-lists: before the first scan nothing is said to be absent' {
+    $Toolbox = New-ListSandbox
+    foreach ($app in $Toolbox.Manifest.apps) { $app.Remove('installed'); $app.Remove('installedVersion') }
+    $window = New-TestWindow
+    Assert-Text (Get-StateTexts) 'alpha:Checking;beta:Checking;delta:Checking;echo:Checking;gamma:Checking'
+    if (@($Rows['apps'] | Where-Object { Get-RowAction $_ }).Count) { throw 'an action is offered' }
+    $true
+}
+
 Check 'window-lists: without the Store list, what is found another way is installed, and the listing marks the rest' {
     $Toolbox = New-ListSandbox
     $store = @{ calls = 0 }

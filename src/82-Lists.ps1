@@ -370,6 +370,7 @@ function Get-AppInfo {
     if (Test-Debloat $App) {
         $look = if ($installed) { 6, (Get-Text 'Preinstalled'), 'checkmark', 'Fg' }
                 elseif ($unknown) { 7, (Get-Text 'Unknown'), 'info', 'Amber' }
+                elseif (-not $App.ContainsKey('installed')) { 9, (Get-Text 'Checking'), 'subtract', 'Muted' }   # before the first scan
                 else { 8, (Get-Text 'Not on this PC'), 'subtract', 'Muted' }
         if ($unknown) { $reason = Get-Text 'The list of Store apps could not be read' }
         $version = ''
