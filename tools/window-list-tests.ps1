@@ -1126,9 +1126,7 @@ Check 'window-lists: the states Installed and Unknown fit every layout' {
                 $Ui[$chip].IsChecked = $true
                 Show-Page 'apps'
                 Save-WindowImage $window $case[0] 640 (Join-Path $Toolbox.DataDir 'states.png')
-                # Only what concerns the states; the rest is for the checks of the layouts.
-                $words = (Get-Text 'Installed'), (Get-Text 'Unknown') | ForEach-Object { [regex]::Escape($_) }
-                foreach ($problem in Find-LayoutProblems $window) { if ($problem -cmatch "'($($words -join '|'))'") { $bad += "$language $($case -join ' ') ${chip}: $problem" } }
+                foreach ($problem in Find-LayoutProblems $window) { $bad += "$language $($case -join ' ') ${chip}: $problem" }
                 foreach ($row in $Rows['apps']) {
                     if ($row.Root.Visibility -ne 'Visible' -or $row.State.Visibility -ne 'Visible') { continue }
                     if ($row.State.ActualHeight -gt $row.State.FontSize * 1.33 * 1.5) { $bad += "$language $($case -join ' '): $($row.Id) state wraps" }

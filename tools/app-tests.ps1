@@ -543,6 +543,15 @@ function Save-WindowImage {
     param($Window, [int] $Width, [int] $Height, [string] $Path)
     $root = $Window.Content
     $size = New-Object Windows.Size($Width, $Height)   # the window draws its own title bar
+    # In a window that is not shown, a row button that was hidden or narrow before
+    # keeps the old size of a part of its template and looks cut. Shown, it does not.
+    $parts = New-Object Collections.Stack
+    foreach ($row in $Rows['apps']) { if ($row.Act -and $row.Act.Visibility -eq 'Visible') { $parts.Push($row.Act) } }
+    while ($parts.Count) {
+        $part = $parts.Pop()
+        $part.InvalidateMeasure()
+        for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($part); $i++) { $parts.Push([Windows.Media.VisualTreeHelper]::GetChild($part, $i)) }
+    }
     foreach ($pass in 1, 2) {
         $root.Measure($size)
         $root.Arrange((New-Object Windows.Rect($size)))
