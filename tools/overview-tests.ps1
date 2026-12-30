@@ -462,6 +462,7 @@ Check 'overview: it renders uncut in every state, size, theme and language' {
             all     = { & $extra $true; & $full; Set-Known @{ TweakStates = $states; Points = @{ Items = @(); Error = 'off' }; Files = $files; Pc = $long } }
             loading = { & $full; $Ui.QueryDue = $Ui.TweaksDue = $true; Update-Overview }
             failed  = { & $full; $Ui.UpdateFailed = $true; Update-Overview }
+            unread  = { & $full; foreach ($app in $Toolbox.Manifest.apps) { if (Test-Debloat $app) { $app.wasHere = $app.installed; $app.installed = $null } }; Update-AppList; Update-Overview }
             calm    = { [void](Add-SomeRun 'Dev machine' ([DateTime]::Now)); $Ui.RecordsDue = $true; Set-Known @{ TweakStates = $states; Files = $files; Pc = $pc } }
             offline = { & $full; $Ui.Online = $false; Update-CatalogStatus; Update-Overview }
             run     = { & $full; $Ui.Running = $true; $Ui.Run = @{ Rows = @() }; Update-PlanViews; Update-Overview }
@@ -537,4 +538,44 @@ Check 'overview: it renders uncut in every state, size, theme and language' {
         if ($bad) { throw (@($bad | Select-Object -Unique -First 30) -join "`n") }
         $true
     } finally { $env:COMPUTERNAME = $computer }
+}
+
+Check 'overview: unread Store apps and a failed update check are not fine' {
+    $Toolbox = New-ListSandbox
+    . $OverviewMocks
+    [void](Add-SomeRun)
+    $window = New-OverviewWindow
+    $byId = Get-PlanAppIndex $Toolbox.Manifest.apps
+    Set-AvailableUpdates @{}
+    Set-Known
+    # Only a preinstalled one unknown: the others are still counted.
+    $byId['echo'].installed = $null
+    Update-AppList
+    Step-Overview
+    Assert-Same (Get-HomeTexts 'HomeLoads') 'Catalog; The list of Store apps could not be read; System tweaks; Updates'
+    if ((Get-HomeTexts 'HomeNumbers') -notlike '*2|Installed*') { throw (Get-HomeTexts 'HomeNumbers') }
+    Assert-Same (Get-HomeTexts 'HomeAttention') '[1 preinstalled app|Delta]'
+    $byId['delta'].installed = $null
+    $byId['gamma'].installed = $null
+    Update-AppList
+    Step-Overview
+    if ((Get-HomeTexts 'HomeNumbers') -notlike "*$Dash|Installed*") { throw (Get-HomeTexts 'HomeNumbers') }
+    Assert-Same (Get-HomeTexts 'HomeAttention') 'Nothing else to report'
+    foreach ($id in 'delta', 'echo', 'gamma') { $byId[$id].installed = $false }
+    Update-AppList
+    Step-Overview
+    Assert-Same (Get-HomeTexts 'HomeAttention') 'Everything is fine'
+    # A check that fails repaints the page.
+    function Start-UpdateQuery {
+        $shell = [powershell]::Create().AddScript('')
+        @{ State = @{ Stop = $false; Text = ''; Error = 'winget failed' }; Shell = $shell; Handle = $shell.BeginInvoke() }
+    }
+    $Ui.QueryDue = $true
+    Step-UpdateQuery
+    Wait-For { $Ui.Query.Handle.IsCompleted }
+    Step-UpdateQuery
+    Step-Overview
+    Assert-Same (Get-HomeTexts 'HomeAttention') 'Nothing else to report'
+    Assert-Same (Get-HomeTexts 'HomeLoads') 'Catalog; 2 installed apps; System tweaks; Updates could not be checked'
+    $true
 }

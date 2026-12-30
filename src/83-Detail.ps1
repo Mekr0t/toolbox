@@ -143,6 +143,7 @@ function Get-DetailFields {
     $debloat = Test-Debloat $App
     $version = if ($debloat) { $dash } elseif ($info.Version) { $info.Version } elseif ($info.Installed) { Get-Text 'Installed' } else { $info.State }
     , @((Get-Text 'Version'), $version)
+    if ($info.Reason) { , @((Get-Text 'State'), "$($info.State)`n$($info.Reason)") }
     if ($info.Available) { , @((Get-Text 'Available version'), $info.Available) }
     elseif (-not $info.Installed -and -not $debloat) {
         $id = Get-AppWingetId $App

@@ -68,6 +68,13 @@ function Get-ExportableApps {
         ForEach-Object { [string]$_.id })
 }
 
+function Get-UnexportableApps {
+    # What an export of the installed apps may miss: nothing says whether they are.
+    param([object[]] $Apps)
+    @($Apps | Where-Object { $_ -and (Test-InstalledUnknown $_) -and @(Get-ItemProp $_ 'install' @()).Count } |
+        ForEach-Object { [string]$_.id })
+}
+
 # --- presets -----------------------------------------------------------------
 # A preset is a name with ids, never code. The catalog brings some. The own ones
 # of this Windows account are one file in the data folder, which only
@@ -230,8 +237,9 @@ function Get-PresetIds {
 }
 
 function Get-PresetStatus {
-    <#  -> @{ Missing; Total; Known } of the apps and tweaks. Known is $false while
-        the PC is still being read. Scripts are not counted: nothing tells whether
+    <#  -> @{ Missing; Total; Known; Unknown } of the apps and tweaks. Known is
+        $false while the PC is still being read, and when Unknown apps could not
+        be told: they are not in place, but not known to be missing. Scripts are not counted: nothing tells whether
         one has run. An id the catalog does not have counts as missing. #>
     param([hashtable] $Preset, [hashtable] $TweakStates = $Ui.TweakStates)
     $catalog = if ($Toolbox.Manifest) { $Toolbox.Manifest } else { @{} }
@@ -240,8 +248,9 @@ function Get-PresetStatus {
     $apps = Get-PlanAppIndex @($catalog['apps'])
     $unread = @($Preset.Apps | Where-Object { $apps[$_] -and -not $apps[$_].ContainsKey('installed') -and -not $apps[$_]['update'] }) +
               @($Preset.Tweaks | Where-Object { -not $TweakStates -or -not $TweakStates.ContainsKey($_) })
+    $unknown = @($Preset.Apps | Where-Object { $apps[$_] -and (Test-InstalledUnknown $apps[$_]) }).Count
     @{ Missing = $total - (Get-PresetSteps -Preset $only -Manifest $catalog -TweakStates $TweakStates).Skipped
-       Total = $total; Known = -not $unread.Count }
+       Total = $total; Known = -not $unread.Count -and -not $unknown; Unknown = $(if ($unread.Count) { 0 } else { $unknown }) }
 }
 
 function New-PresetFromPc {

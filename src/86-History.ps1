@@ -42,7 +42,7 @@ function Get-RecordKey {
     $parts = @('looked'; if ($Record.Tweaks) { $Epoch }
         foreach ($id in $Record.Apps) {
             $app = $ById[$id]
-            '{0}={1}' -f $id, $(if ($app -and $app.ContainsKey('installed')) { Test-PlanAppPresent $app } else { '?' })
+            '{0}={1}' -f $id, $(if ($app -and $app.ContainsKey('installed') -and -not (Test-InstalledUnknown $app)) { Test-PlanAppPresent $app } else { '?' })
         })
     $parts -join '|'
 }

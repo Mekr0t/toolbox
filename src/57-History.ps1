@@ -576,7 +576,7 @@ function Get-AppPreviewState {
         if ($null -ne $Action.installedBefore -and $Action.installedBefore -eq $Action.installedAfter) { return 'nothing' }
         return 'unknown'
     }
-    if (-not $app -or -not $app.ContainsKey('installed')) { return 'unknown' }
+    if (-not $app -or -not $app.ContainsKey('installed') -or (Test-InstalledUnknown $app)) { return 'unknown' }
     if ((Test-PlanAppPresent $app) -ne ($Action.kind -eq 'install')) { return 'same' }
     if ($Action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $app)) { return 'never' }
     'restorable'

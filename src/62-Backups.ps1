@@ -24,7 +24,7 @@ $PreviewQueryFunctions = 'ConvertTo-Hashtable', 'Get-ItemProp', 'Write-Log', 'Co
     'Get-CaptureState', 'Get-EntryState', 'Get-PreviewEntryState', 'Test-RegistryEntry', 'Get-TweakState',
     'Test-StateEqual', 'Get-EntryVerdict', 'Get-BackupVerdict', 'Get-CurrentSid', 'Test-OtherUserAction', 'Test-PayloadPath',
     'Assert-RevertRecord', 'Test-StoreOnlyApp', 'Test-ActionRestorable', 'Test-ActionRetryable', 'Get-RetryActions',
-    'Get-PlanAppIndex', 'Test-PlanAppPresent', 'Get-TweakPreview', 'Get-AppPreviewState', 'Get-RestorePreview', 'Get-HistorySummary',
+    'Get-PlanAppIndex', 'Test-PlanAppPresent', 'Test-InstalledUnknown', 'Get-TweakPreview', 'Get-AppPreviewState', 'Get-RestorePreview', 'Get-HistorySummary',
     'Get-OperationStart', 'Get-TweakBackupList'
 
 function Get-ShownText {

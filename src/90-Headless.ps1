@@ -174,7 +174,8 @@ function Show-ToolboxCatalog {
         foreach ($group in (Group-ByCategory @($Toolbox.Manifest[$kind]))) {
             Write-Console 'dim' ("  {0}" -f $group.Name)
             foreach ($item in $group.Items) {
-                $mark = if (Get-ItemProp $item 'installed' $false) { '*' } else { ' ' }
+                $mark = if (Get-ItemProp $item 'installed' $false) { '*' }
+                        elseif ($kind -eq 'apps' -and (Test-InstalledUnknown $item)) { '?' } else { ' ' }
                 Write-Host ("  {0} {1,-26} {2}" -f $mark, (Get-ItemProp $item 'id' ''), (Get-ItemProp $item 'name' ''))
             }
         }
@@ -188,6 +189,9 @@ function Show-ToolboxCatalog {
     }
 
     Write-Console 'dim' ("`n* = already installed ({0} of {1} apps, {2} ms)" -f $found.Installed, $found.Total, $found.Ms)
+    if (@($Toolbox.Manifest.apps | Where-Object { $_ -and (Test-InstalledUnknown $_) }).Count) {
+        Write-Console 'warn' '? = not known, the list of Store apps could not be read'
+    }
     Write-Console 'dim' "Run a preset:   `$env:TOOLBOX_PRESET='dev'; irm $($Toolbox.BaseUrl) | iex"
     Write-Console 'dim' "Pick by id:     `$env:TOOLBOX_APPS='vscode,git'; irm $($Toolbox.BaseUrl) | iex"
     0
@@ -347,6 +351,8 @@ function Export-ToolboxList {
     $Toolbox.Manifest = Get-ToolboxManifest
     [void](Update-InstalledState)
     $ids = @(Get-ExportableApps $Toolbox.Manifest.apps)
+    $unsure = @(Get-UnexportableApps $Toolbox.Manifest.apps)
+    if ($unsure) { Write-Console 'warn' "Left out, it is not known whether they are installed: $($unsure -join ', ')" }
     if ($Toolbox.DryRun) {
         Write-Console 'warn' "[dry run] would save $($ids.Count) installed app(s) to $path"
         return 0

@@ -38,18 +38,18 @@ function Get-InstalledIndex {
 
 function Get-AppxIndex {
     <#  One call for the whole Appx list. Querying per package costs ~150 ms
-        each, which the debloat entries turn into seconds. #>
+        each, which the debloat entries turn into seconds. Nothing at all when the
+        list cannot be read: that is not an empty list. #>
     try { , @(Get-AppxPackage -ErrorAction Stop) }
-    catch {
-        Write-Warning "Appx inventory unavailable. Store app detection is incomplete. $_"
-        , @()
-    }
+    catch { Write-Log "The list of Store apps could not be read: $($_.Exception.Message)" 'warn' }
 }
 
 function Test-AppInstalled {
-    <#  -> Installed, Version and Icon: where an icon could be found, one source
-        per line, best first. Nothing is opened or checked here (the worker runs
-        this too); the window does that before it reads a file. #>
+    <#  -> Installed ($null when it cannot be told), Version and Icon: where an
+        icon could be found, one source per line, best first. An -AppxIndex of
+        $null is a list that could not be read, so it is not asked for again.
+        Nothing is opened or checked here (the worker runs this too); the window
+        does that before it reads a file. #>
     param([hashtable] $App, $Index, $AppxIndex)
 
     $detect = Get-ItemProp $App 'detect' $null
@@ -84,7 +84,7 @@ function Test-AppInstalled {
     # Only pay for the Appx list when an entry actually asks for it, and only once.
     $appx = Get-ItemProp $detect 'appx' $null
     if ($appx) {
-        if ($null -eq $AppxIndex) { $AppxIndex = Get-AppxIndex }
+        if (-not $PSBoundParameters.ContainsKey('AppxIndex')) { $AppxIndex = Get-AppxIndex }
         $pkg = $AppxIndex | Where-Object { $_.Name -like $appx } | Select-Object -First 1
         if ($pkg) {
             $own = if ($pkg.InstallLocation) { 'appx:' + $pkg.InstallLocation }
@@ -93,7 +93,10 @@ function Test-AppInstalled {
     }
 
     if ($hit) { return @{ Installed = $true; Version = $hit.Version; Icon = '' + $listed } }
-    @{ Installed = $false; Version = ''; Icon = '' }
+    # Without the list a Store app may be there all the same.
+    $absent = $false
+    if ($appx -and $null -eq $AppxIndex) { $absent = $null }
+    @{ Installed = $absent; Version = ''; Icon = '' }
 }
 
 function Get-DetectedState {
@@ -102,17 +105,11 @@ function Get-DetectedState {
     param([object[]] $Apps, [hashtable] $Versions)
     $index = Get-InstalledIndex
     $appx = $null
-    $noAppx = $false
-    if ($Apps | Where-Object { Get-ItemProp (Get-ItemProp $_ 'detect' $null) 'appx' $null }) {
-        try { $appx = @(Get-AppxPackage -ErrorAction Stop) } catch { $noAppx = $true }
-    }
+    if ($Apps | Where-Object { Get-ItemProp (Get-ItemProp $_ 'detect' $null) 'appx' $null }) { $appx = Get-AppxIndex }
     , @(foreach ($app in $Apps) {
-        if ($noAppx -and (Get-ItemProp (Get-ItemProp $app 'detect' $null) 'appx' $null)) { $null }
-        else {
-            $state = Test-AppInstalled -App $app -Index $index -AppxIndex $appx
-            if ($null -ne $Versions -and $state.Installed) { $Versions[[string]$app.id] = [string]$state.Version }
-            [bool]$state.Installed
-        }
+        $state = Test-AppInstalled -App $app -Index $index -AppxIndex $appx
+        if ($null -ne $Versions -and $state.Installed) { $Versions[[string]$app.id] = [string]$state.Version }
+        $state.Installed
     })
 }
 

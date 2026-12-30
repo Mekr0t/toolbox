@@ -582,6 +582,11 @@ puts them in the plan, or tick some and use **Update**. A run stops the query fi
 so does closing the window. The window never waits for that; the run itself starts
 working only after the old `winget` is gone.
 
+An installed app says **Up to date** only when the last successful check covered
+it. Otherwise it says **Installed**, and its tooltip and detail panel say why: the
+check failed or is still to come, the PC is offline, or the app has no `winget`
+step. Updates found earlier stay listed when a later check fails.
+
 ```powershell
 $env:TOOLBOX_UPDATES='1'; irm https://tools.you.dev | iex
 $env:TOOLBOX_ACTION='update'; $env:TOOLBOX_APPS='all'; irm https://tools.you.dev | iex
@@ -714,6 +719,11 @@ marks installed apps with `*`.
 It is one pass over Add/Remove Programs (both HKLM hives plus HKCU) taken after
 the window is up, so startup stays instant, and repeated after every install so
 the markers never go stale.
+
+When the list of Store apps cannot be read, an app with `appx` that is not found
+another way is **Unknown**, not absent: it is in neither chip, a planned removal of
+it stays, the Overview says why, and the listing marks it with `?`. The next scan
+that reads the list settles it.
 
 Matching is on the **whole** catalog name, which is why `Git` does not report
 itself installed just because `GitHub Desktop` is there. When that is not enough,
