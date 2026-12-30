@@ -427,6 +427,9 @@ variables instead:
 | `TOOLBOX_RESTORE_APPS` | `1` lets a restore also uninstall / reinstall apps |
 | `TOOLBOX_BASE` | another copy of the same release -- a URL, or a folder |
 
+With `uninstall`, an app goes before what it requires, in whatever order the ids
+are given.
+
 ```powershell
 # what is in here? (names only, instant - skips the install scan)
 $env:TOOLBOX_LIST='short'; irm https://tools.you.dev | iex
