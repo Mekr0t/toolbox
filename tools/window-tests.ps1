@@ -256,8 +256,11 @@ Check 'window: typed text starts where the search hint does' {
 }
 
 Check 'window: the size is saved and restored within limits' {
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
     $Toolbox = New-ShownWindow
-    $window = New-TestWindow
+    # The real default size, not the one New-TestWindow sets for its layouts.
+    Read-Settings
+    $window = New-ToolboxWindow
     $area = [Windows.SystemParameters]::WorkArea
     if ($window.Width -ne [Math]::Min(1280, $area.Width) -or $window.MinWidth -ne [Math]::Min(960, $area.Width)) { throw "default $($window.Width)" }
     $window.Width = 1111; $window.Height = 701

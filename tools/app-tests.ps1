@@ -530,6 +530,10 @@ function New-TestWindow {
     $Settings['theme'] = 'dark'
     if ($Settings['start'] -eq 'home') { $Settings['start'] = 'apps' }
     $window = New-ToolboxWindow
+    # The default size on any screen: Set-WindowPlacement clamps it to the work
+    # area, and a window 1024 wide would get the narrow layout.
+    $window.Width = 1280; $window.Height = 800
+    Update-Navigation   # from $Ui.Window.Width, the window is never shown
     Set-RowIcons   # Show-Toolbox does it once the window is up
     $window
 }

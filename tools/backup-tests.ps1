@@ -565,7 +565,9 @@ Check 'backups: only a saved file is deleted, only to the Recycle Bin, and witho
     $r = Invoke-WatchedRemove $file $dir
     if (-not $r.Ok -or [IO.File]::Exists($file)) { throw $r.Error }
     # Take the test file out of the bin again.
-    $bin = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $_.ExtendedProperty('System.Recycle.DeletedFrom') -eq $dir })
+    # TEMP may be an 8.3 path (RUNNER~1) while the bin gives the long one, so only the
+    # last folder name is compared; New-FakeProfile gives it a fresh GUID.
+    $bin = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $from = $_.ExtendedProperty('System.Recycle.DeletedFrom'); [bool]$from -and (Split-Path -Leaf $from) -eq (Split-Path -Leaf $dir) })
     foreach ($entry in $bin) {
         $entry.Path -match '^(.*\\)\$R([^\\]+)\z' | Out-Null
         [IO.File]::Delete($entry.Path); [IO.File]::Delete("$($Matches[1])`$I$($Matches[2])")
