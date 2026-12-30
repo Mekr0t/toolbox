@@ -79,7 +79,8 @@ function Update-CatalogApp {
     param([hashtable] $App)
     $name = Get-ItemProp $App 'name' (Get-ItemProp $App 'id' '?')
     $id = Get-AppWingetId $App
-    if (-not $id) { Write-Log "$name has no winget source, so it cannot be updated" 'err'; return $false }
+    Start-Attempt 'winget'
+    if (-not $id) { Set-AttemptError 'it has no winget source'; Write-Log "$name has no winget source, so it cannot be updated" 'err'; return $false }
     Write-Log "Updating $name" 'step'
     # No fallback: a second package manager would install a second copy.
     if (Update-ViaWinget -Id $id) { return $true }
@@ -130,8 +131,8 @@ function Get-RequiredIds {
 function Expand-Requirements {
     <#  Puts what an app needs in front of it: the missing requirements are
         added, ones already in the plan are moved up, everything else keeps its
-        order. -> @{ Plan; Notes } #>
-    param([object[]] $Plan, [object[]] $Apps, [string[]] $Installed)
+        order. With -NoAdd nothing is added. -> @{ Plan; Notes } #>
+    param([object[]] $Plan, [object[]] $Apps, [string[]] $Installed, [switch] $NoAdd)
     $byId = @{}
     foreach ($app in $Apps) { if ($app.id) { $byId[[string]$app.id] = $app } }
     $wanted = @{}
@@ -147,7 +148,7 @@ function Expand-Requirements {
         $placed[$id] = $true   # before recursing, so a cycle cannot loop
         foreach ($need in @($Step.Item.requires | Where-Object { $_ })) {
             if ($wanted[$need]) { & $place $wanted[$need] }
-            elseif (-not $placed[$need] -and $byId[$need] -and $Installed -notcontains $need) {
+            elseif (-not $NoAdd -and -not $placed[$need] -and $byId[$need] -and $Installed -notcontains $need) {
                 [void]$notes.Add(('{0} needs {1}, which is not installed: added' -f $Step.Item.name, $byId[$need].name))
                 & $place @{ Kind = 'install'; Item = $byId[$need] }
             }

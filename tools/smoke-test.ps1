@@ -15,7 +15,7 @@
 
         powershell -NoProfile -STA -File .\tools\smoke-test.ps1 -Group regression
 #>
-param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists')][string] $Group = 'all',
+param([ValidateSet('all', 'core', 'listing', 'headless', 'regression', 'history', 'history-front', 'backups', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview', 'settings', 'search')][string] $Group = 'all',
       [ValidateRange(1, 16)][int] $MaxParallel = 2)
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +59,7 @@ if ($Group -eq 'all') {
     try {
         # Children, and the processes they start, inherit a lowered priority.
         $self.PriorityClass = 'BelowNormal'
-        foreach ($name in 'history', 'history-front', 'core', 'listing', 'headless', 'regression', 'release', 'apps', 'apps-front', 'apps-headless', 'apps-lists') {
+        foreach ($name in 'history', 'history-front', 'backups', 'core', 'listing', 'headless', 'regression', 'release', 'offline', 'apps', 'apps-front', 'apps-headless', 'apps-lists', 'plan', 'run', 'texts', 'window', 'window-lists', 'window-plan', 'window-run', 'window-history', 'presets', 'overview', 'settings', 'search') {
             while (@($jobs | Where-Object { -not $_.Proc.HasExited }).Count -ge $MaxParallel) { Start-Sleep -Milliseconds 100 }
             $out  = [IO.Path]::GetTempFileName()
             $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList (
@@ -90,6 +90,7 @@ $Toolbox = @{
     BaseUrl = $dist; DataDir = $testDir
     BackupDir = (Join-Path $testDir 'backups')
     HistoryDir = (Join-Path $testDir 'history')
+    SettingsFile = (Join-Path $testDir 'settings.json')
     LogFile = (Join-Path $testDir 'test.log')
     Manifest = $null
 }
@@ -127,13 +128,7 @@ Check 'XAML parses' {
 
 Check 'every named element exists' {
     $missing = @()
-    foreach ($name in @('SubTitle','PresetCombo','BtnApplyPreset','SearchBox','SearchHint','Tabs',
-                        'AppsPanel','TweaksPanel','ScriptsPanel','BtnInstall','BtnUninstall','BtnAppsNone',
-                        'AppsCount','BtnTweakApply','BtnTweakUndo','BtnTweaksNone','TweaksCount',
-                        'BtnRunScripts','BtnScriptsNone','ScriptsCount','LogBox','BtnClearLog',
-                        'StatusText','Bar','BtnCancel','BtnClose',
-                        'HistoryList','HistoryEmpty','BtnRestore','BtnHistoryRefresh',
-                        'BtnUpdate','BtnSelectUpdates','Reinstall','BtnImport','BtnExport','BtnRetry','RestartPending')) {
+    foreach ($name in $GuiElements) {
         if (-not $script:window.FindName($name)) { $missing += $name }
     }
     if ($missing) { throw "missing: $($missing -join ', ')" }
@@ -156,6 +151,7 @@ Check 'search filter runs' {
     $Ui['SearchBox']  = $script:window.FindName('SearchBox')
     $Ui['SearchHint'] = $script:window.FindName('SearchHint')
     $Ui['AppsCount']  = $script:window.FindName('AppsCount')
+    $Ui['AppFilter']  = 'all'
     $Ui.SearchBox.Text = 'firefox'
     Update-Filter
     $visible = @($Rows['apps'] | Where-Object { $_.Cb.Visibility -eq 'Visible' })
@@ -232,6 +228,7 @@ Check 'worker runs a plan end to end' {
     Set-Content $probe -Value "Write-Log '  selftest payload ran' 'ok'" -Encoding UTF8
     try {
         $plan = @(@{ Kind = 'script'; Item = @{ id = '_selftest'; name = 'Self test'; run = 'payloads/_selftest.ps1' } })
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan -Plan $plan)) { throw 'Start-ToolboxPlan refused the plan' }
 
         $deadline = (Get-Date).AddSeconds(30)
@@ -482,6 +479,33 @@ Write-Host ''
 $CheckGroup = 'apps'
 . (Join-Path $PSScriptRoot 'app-tests.ps1')
 . (Join-Path $PSScriptRoot 'release-tests.ps1')
+$CheckGroup = 'plan'
+. (Join-Path $PSScriptRoot 'plan-tests.ps1')
+$CheckGroup = 'run'
+. (Join-Path $PSScriptRoot 'run-tests.ps1')
+$CheckGroup = 'backups'
+. (Join-Path $PSScriptRoot 'backup-tests.ps1')
+$CheckGroup = 'texts'
+. (Join-Path $PSScriptRoot 'text-tests.ps1')
+$CheckGroup = 'window'
+. (Join-Path $PSScriptRoot 'window-tests.ps1')
+$CheckGroup = 'window-lists'
+. (Join-Path $PSScriptRoot 'window-list-tests.ps1')
+$CheckGroup = 'window-plan'
+. (Join-Path $PSScriptRoot 'window-plan-tests.ps1')
+$CheckGroup = 'window-run'
+. (Join-Path $PSScriptRoot 'window-run-tests.ps1')
+$CheckGroup = 'window-history'
+. (Join-Path $PSScriptRoot 'window-history-tests.ps1')
+$CheckGroup = 'presets'
+. (Join-Path $PSScriptRoot 'preset-tests.ps1')
+$CheckGroup = 'overview'
+. (Join-Path $PSScriptRoot 'overview-tests.ps1')
+$CheckGroup = 'settings'
+. (Join-Path $PSScriptRoot 'settings-tests.ps1')
+$CheckGroup = 'search'
+. (Join-Path $PSScriptRoot 'search-tests.ps1')
+. (Join-Path $PSScriptRoot 'offline-tests.ps1')
 Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($fails) {
     Write-Host "$Group : $($fails.Count) of $ran check(s) failed." -ForegroundColor Red

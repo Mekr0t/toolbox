@@ -3,6 +3,9 @@
     "id": "show-file-extensions",
     "name": "Show file extensions",
     "category": "Explorer",
+    "description": "You see whether a file is a .pdf or an .exe.",
+    "risk": "low", "restart": "explorer", "states": { "off": "Hidden", "on": "Visible" },
+    "sk": { "name": "Zobraziť prípony súborov", "description": "Uvidíš, či je súbor .pdf alebo .exe.", "states": { "off": "Skryté", "on": "Viditeľné" } },
     "default": true,
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "HideFileExt", "type": "DWord", "value": 0 }
@@ -14,6 +17,9 @@
     "id": "show-hidden-files",
     "name": "Show hidden files",
     "category": "Explorer",
+    "description": "Explorer also shows hidden files and folders.",
+    "risk": "low", "restart": "explorer", "states": { "off": "Hidden", "on": "Visible" },
+    "sk": { "name": "Zobraziť skryté súbory", "description": "Prieskumník ukáže aj skryté súbory a priečinky.", "states": { "off": "Skryté", "on": "Viditeľné" } },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "Hidden", "type": "DWord", "value": 1 }
     ],
@@ -24,6 +30,9 @@
     "id": "taskbar-align-left",
     "name": "Align taskbar left (Win11)",
     "category": "Explorer",
+    "description": "Start and the icons move to the left.",
+    "risk": "low", "restart": "explorer", "states": { "off": "Centre", "on": "Left" },
+    "sk": { "name": "Panel úloh vľavo", "description": "Tlačidlo Štart a ikony sa presunú doľava.", "states": { "off": "Na stred", "on": "Vľavo" } },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarAl", "type": "DWord", "value": 0 }
     ],
@@ -34,6 +43,9 @@
     "id": "hide-taskbar-widgets",
     "name": "Hide taskbar widgets and chat (Win11)",
     "category": "Explorer",
+    "description": "Removes two buttons from the taskbar.",
+    "risk": "low", "restart": "explorer", "states": { "off": "Visible", "on": "Hidden" },
+    "sk": { "name": "Skryť miniaplikácie a chat", "description": "Z panela úloh zmiznú dve tlačidlá.", "states": { "off": "Viditeľné", "on": "Skryté" } },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarDa",   "type": "DWord", "value": 0 },
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarMn",   "type": "DWord", "value": 0 }
@@ -45,6 +57,9 @@
     "id": "dark-mode",
     "name": "Dark mode everywhere",
     "category": "Appearance",
+    "description": "Windows and apps switch to dark colours.",
+    "risk": "low", "restart": "explorer", "states": { "off": "Light", "on": "Dark" },
+    "sk": { "name": "Tmavý režim Windows", "description": "Windows aj aplikácie prejdú na tmavé farby.", "states": { "off": "Svetlý", "on": "Tmavý" } },
     "registry": [
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "AppsUseLightTheme",    "type": "DWord", "value": 0 },
       { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "SystemUsesLightTheme", "type": "DWord", "value": 0 }
@@ -57,6 +72,8 @@
     "name": "Classic right-click menu (Win11)",
     "category": "Explorer",
     "description": "Brings back the full context menu, no 'Show more options'",
+    "risk": "low", "restart": "explorer", "states": { "off": "Short", "on": "Full" },
+    "sk": { "name": "Klasická ponuka pravého tlačidla", "description": "Celá ponuka naraz, bez „Zobraziť ďalšie možnosti“.", "states": { "off": "Skrátená", "on": "Úplná" } },
     "registry": [
       { "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "name": "", "type": "String", "value": "", "removeEmptyKey": true }
     ],

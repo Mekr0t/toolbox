@@ -3,6 +3,8 @@
     "id": "7zip",
     "name": "7-Zip",
     "category": "Utilities",
+    "description": "Archives",
+    "sk": { "description": "Archívy" },
     "default": true,
     "install": [
       { "type": "winget", "id": "7zip.7zip" },
@@ -14,6 +16,7 @@
     "name": "PowerToys",
     "category": "Utilities",
     "description": "FancyZones, PowerRename, Run, and friends",
+    "sk": { "description": "FancyZones, PowerRename a ďalšie" },
     "install": [
       { "type": "winget", "id": "Microsoft.PowerToys" },
       { "type": "choco",  "id": "powertoys" }
@@ -23,6 +26,8 @@
     "id": "notepadplusplus",
     "name": "Notepad++",
     "category": "Utilities",
+    "description": "Text editor",
+    "sk": { "description": "Textový editor" },
     "install": [
       { "type": "winget", "id": "Notepad++.Notepad++" },
       { "type": "choco",  "id": "notepadplusplus" }
@@ -33,6 +38,7 @@
     "name": "Everything",
     "category": "Utilities",
     "description": "Instant filename search",
+    "sk": { "description": "Okamžité hľadanie súborov" },
     "install": [
       { "type": "winget", "id": "voidtools.Everything" },
       { "type": "choco",  "id": "everything" }
@@ -43,6 +49,7 @@
     "name": "ShareX",
     "category": "Utilities",
     "description": "Screenshots and screen recording",
+    "sk": { "description": "Snímky a nahrávanie obrazovky" },
     "install": [
       { "type": "winget", "id": "ShareX.ShareX" },
       { "type": "choco",  "id": "sharex" }
@@ -52,6 +59,8 @@
     "id": "bitwarden",
     "name": "Bitwarden",
     "category": "Utilities",
+    "description": "Password manager",
+    "sk": { "description": "Správca hesiel" },
     "install": [
       { "type": "winget", "id": "Bitwarden.Bitwarden" },
       { "type": "choco",  "id": "bitwarden" }
@@ -61,6 +70,8 @@
     "id": "qbittorrent",
     "name": "qBittorrent",
     "category": "Utilities",
+    "description": "Torrent downloads",
+    "sk": { "description": "Sťahovanie torrentov" },
     "install": [
       { "type": "winget", "id": "qBittorrent.qBittorrent" },
       { "type": "choco",  "id": "qbittorrent" }
@@ -71,6 +82,7 @@
     "name": "Rufus",
     "category": "Utilities",
     "description": "Bootable USB writer",
+    "sk": { "description": "Bootovacie USB" },
     "install": [
       { "type": "winget", "id": "Rufus.Rufus" },
       { "type": "choco",  "id": "rufus" }
@@ -81,6 +93,7 @@
     "name": "HWiNFO",
     "category": "Utilities",
     "description": "Hardware sensors and reporting",
+    "sk": { "description": "Senzory a informácie o hardvéri" },
     "install": [
       { "type": "winget", "id": "REALiX.HWiNFO" },
       { "type": "choco",  "id": "hwinfo" }
@@ -91,6 +104,7 @@
     "name": "WinDirStat",
     "category": "Utilities",
     "description": "Find what ate your disk",
+    "sk": { "description": "Čo zaberá miesto na disku" },
     "install": [
       { "type": "winget", "id": "WinDirStat.WinDirStat" },
       { "type": "choco",  "id": "windirstat" }
@@ -101,6 +115,7 @@
     "name": "QuickLook",
     "category": "Utilities",
     "description": "Press space in Explorer to preview a file",
+    "sk": { "description": "Náhľad súboru medzerníkom" },
     "install": [
       { "type": "winget", "id": "QL-Win.QuickLook" },
       { "type": "choco",  "id": "quicklook" }
@@ -111,6 +126,7 @@
     "name": "CPU-Z",
     "category": "Utilities",
     "description": "What processor, board and memory are in here",
+    "sk": { "description": "Údaje o procesore a pamäti" },
     "install": [
       { "type": "winget", "id": "CPUID.CPU-Z" },
       { "type": "choco",  "id": "cpu-z" }

@@ -19,13 +19,17 @@ function Get-InstalledIndex {
         'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
     $found = New-Object Collections.ArrayList
+    # Anybody can write a value of any length to HKCU, and these are searched by
+    # pattern and shown.
+    $short = { param($Value) $text = '' + $Value; $text.Substring(0, [Math]::Min($text.Length, 256)) }
     foreach ($key in $keys) {
         foreach ($entry in (Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
             if (-not $entry.DisplayName) { continue }
             if ($entry.SystemComponent -eq 1) { continue }   # updates, redists, plumbing
             [void]$found.Add([pscustomobject]@{
-                Name    = ('' + $entry.DisplayName)
-                Version = ('' + $entry.DisplayVersion)
+                Name    = (& $short $entry.DisplayName)
+                Version = (& $short $entry.DisplayVersion)
+                Icon    = ('' + $entry.DisplayIcon)     # raw and untrusted
             })
         }
     }
@@ -43,18 +47,38 @@ function Get-AppxIndex {
 }
 
 function Test-AppInstalled {
+    <#  -> Installed, Version and Icon: where an icon could be found, one source
+        per line, best first. Nothing is opened or checked here (the worker runs
+        this too); the window does that before it reads a file. #>
     param([hashtable] $App, $Index, $AppxIndex)
 
     $detect = Get-ItemProp $App 'detect' $null
 
+    $pattern = Get-ItemProp $detect 'name' $null
+    if (-not $pattern) {
+        $name = '' + (Get-ItemProp $App 'name' '')
+        # Not \b: it needs a word character at the edge, and Notepad++ has none.
+        if ($name) { $pattern = '(?<!\w)' + [regex]::Escape($name) + '(?!\w)' }
+    }
+    # Looked up first: it names the icon however else the app is found.
+    $hit = if ($pattern) { $Index | Where-Object { $_.Name -match $pattern } | Select-Object -First 1 }
+    # Too long for a path: not carried along. A line break would add a source.
+    $listed = if ($hit -and $hit.Icon -and $hit.Icon.Length -le 1024) { 'file:' + ($hit.Icon -replace '[\r\n]', '') }
+
     $cmd = Get-ItemProp $detect 'command' $null
-    if ($cmd -and (Get-Command $cmd -ErrorAction SilentlyContinue)) {
-        return @{ Installed = $true; Version = '' }
+    $found = if ($cmd) { Get-Command $cmd -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if ($found) {
+        $own = if ($found.CommandType -eq 'Application') { 'file:"' + $found.Path + '"' }
+        return @{ Installed = $true; Version = ''; Icon = (@($own, $listed) -ne $null) -join "`n" }
     }
 
     $file = Get-ItemProp $detect 'path' $null
-    if ($file -and (Test-Path ([Environment]::ExpandEnvironmentVariables($file)) -ErrorAction SilentlyContinue)) {
-        return @{ Installed = $true; Version = '' }
+    if ($file) {
+        $file = [Environment]::ExpandEnvironmentVariables($file)
+        if (Test-Path $file -ErrorAction SilentlyContinue) {
+            $own = 'file:"' + $file + '"'
+            return @{ Installed = $true; Version = ''; Icon = (@($own, $listed) -ne $null) -join "`n" }
+        }
     }
 
     # Only pay for the Appx list when an entry actually asks for it, and only once.
@@ -62,20 +86,14 @@ function Test-AppInstalled {
     if ($appx) {
         if ($null -eq $AppxIndex) { $AppxIndex = Get-AppxIndex }
         $pkg = $AppxIndex | Where-Object { $_.Name -like $appx } | Select-Object -First 1
-        if ($pkg) { return @{ Installed = $true; Version = ('' + $pkg.Version) } }
+        if ($pkg) {
+            $own = if ($pkg.InstallLocation) { 'appx:' + $pkg.InstallLocation }
+            return @{ Installed = $true; Version = ('' + $pkg.Version); Icon = (@($own, $listed) -ne $null) -join "`n" }
+        }
     }
 
-    $pattern = Get-ItemProp $detect 'name' $null
-    if (-not $pattern) {
-        $name = '' + (Get-ItemProp $App 'name' '')
-        if (-not $name) { return @{ Installed = $false; Version = '' } }
-        # Not \b: it needs a word character at the edge, and Notepad++ has none.
-        $pattern = '(?<!\w)' + [regex]::Escape($name) + '(?!\w)'
-    }
-
-    $hit = $Index | Where-Object { $_.Name -match $pattern } | Select-Object -First 1
-    if ($hit) { return @{ Installed = $true; Version = $hit.Version } }
-    @{ Installed = $false; Version = '' }
+    if ($hit) { return @{ Installed = $true; Version = $hit.Version; Icon = '' + $listed } }
+    @{ Installed = $false; Version = ''; Icon = '' }
 }
 
 function Get-DetectedState {
@@ -110,8 +128,8 @@ function Test-RestartPending {
 }
 
 function Update-InstalledState {
-    <#  Annotates every app in the manifest with 'installed' and
-        'installedVersion'. Returns a small summary for the caller to log. #>
+    <#  Annotates every app in the manifest with 'installed', 'installedVersion'
+        and, where one is known, 'iconSource'. Returns a small summary for the caller to log. #>
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $index = Get-InstalledIndex
     $apps  = @($Toolbox.Manifest.apps)
@@ -126,6 +144,7 @@ function Update-InstalledState {
         $state = Test-AppInstalled -App $app -Index $index -AppxIndex $appxIndex
         $app['installed']        = $state.Installed
         $app['installedVersion'] = $state.Version
+        if ($state.Icon) { $app['iconSource'] = $state.Icon } else { $app.Remove('iconSource') }
         if ($state.Installed) { $count++ }
     }
 

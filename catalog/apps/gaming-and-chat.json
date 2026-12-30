@@ -3,6 +3,8 @@
     "id": "steam",
     "name": "Steam",
     "category": "Gaming",
+    "description": "Game store and library",
+    "sk": { "description": "Obchod a knižnica hier" },
     "install": [
       { "type": "winget", "id": "Valve.Steam" },
       { "type": "choco",  "id": "steam" }
@@ -12,6 +14,8 @@
     "id": "epic",
     "name": "Epic Games Launcher",
     "category": "Gaming",
+    "description": "Game store and library",
+    "sk": { "description": "Obchod a knižnica hier" },
     "install": [
       { "type": "winget", "id": "EpicGames.EpicGamesLauncher" },
       { "type": "choco",  "id": "epicgameslauncher" }
@@ -22,6 +26,7 @@
     "name": "Playnite",
     "category": "Gaming",
     "description": "One library for every launcher",
+    "sk": { "description": "Jedna knižnica pre všetky hry" },
     "install": [
       { "type": "winget", "id": "Playnite.Playnite" },
       { "type": "choco",  "id": "playnite" }
@@ -31,6 +36,8 @@
     "id": "discord",
     "name": "Discord",
     "category": "Communication",
+    "description": "Voice and chat",
+    "sk": { "description": "Hovory a chat" },
     "install": [
       { "type": "winget", "id": "Discord.Discord" },
       { "type": "choco",  "id": "discord" }
@@ -40,6 +47,8 @@
     "id": "telegram",
     "name": "Telegram",
     "category": "Communication",
+    "description": "Messaging",
+    "sk": { "description": "Správy" },
     "install": [
       { "type": "winget", "id": "Telegram.TelegramDesktop" },
       { "type": "choco",  "id": "telegram" }

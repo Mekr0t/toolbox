@@ -8,14 +8,52 @@
 # --- winget ------------------------------------------------------------------
 
 # winget returns HRESULT-style codes; these all mean "nothing to do, that's ok".
-$WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978335135)
+# -1978334967: restart to finish, -1978334965: the installer restarts the PC itself.
+$WingetOk = @(0, -1978335189, -1978335153, -1978334967, -1978334965, -1978335135)
 
 function Register-RestartCode {
     # "Restart to finish" exit codes of MSI (3010, 1641) and winget.
     param($Code)
-    if ($Code -notin 3010, 1641, -1978334967) { return }
+    if ($Code -notin 3010, 1641, -1978334967, -1978334965) { return }
     $Sync.Reboot = $true
     Write-Log '  restart required to finish' 'warn'
+}
+
+function Start-InstallerGuard {
+    <#  A silent MSI closes every program that has one of its files open. That
+        can be Toolbox itself: WinFsp for one is loaded into whatever looks at
+        network drives, and removing it ended the run halfway. This policy of
+        Windows Installer makes it ask for a restart instead. The key is made
+        volatile, so it is gone after a restart even when Toolbox was killed.
+        -> what Stop-InstallerGuard needs, or nothing when there is nothing to undo. #>
+    param([Microsoft.Win32.RegistryKey] $Root = [Microsoft.Win32.Registry]::LocalMachine,
+          [string] $Path = 'SOFTWARE\Policies\Microsoft\Windows\Installer')
+    $name = 'DisableAutomaticApplicationShutdown'
+    try {
+        $key = $Root.OpenSubKey($Path, $true)
+        $made = -not $key
+        if ($made) { $key = $Root.CreateSubKey($Path, 'ReadWriteSubTree', 'Volatile') }
+        try {
+            $before = $key.GetValue($name)
+            if ($before -eq 1) { return }
+            $key.SetValue($name, 1, 'DWord')
+        } finally { $key.Dispose() }
+        @{ Root = $Root; Path = $Path; Name = $name; Made = $made; Before = $before }
+    } catch { Write-Log "  installers may close open programs: $($_.Exception.Message)" 'dim' }
+}
+
+function Stop-InstallerGuard {
+    param([hashtable] $Guard)
+    if (-not $Guard) { return }
+    try {
+        $key = $Guard.Root.OpenSubKey($Guard.Path, $true)
+        if (-not $key) { return }
+        try {
+            if ($null -ne $Guard.Before) { $key.SetValue($Guard.Name, $Guard.Before, 'DWord') } else { $key.DeleteValue($Guard.Name, $false) }
+            $empty = -not $key.ValueCount -and -not $key.SubKeyCount
+        } finally { $key.Dispose() }
+        if ($Guard.Made -and $empty) { $Guard.Root.DeleteSubKey($Guard.Path, $false) }
+    } catch { Write-Log "  the installer policy was not put back: $($_.Exception.Message)" 'warn' }
 }
 
 function Get-WingetPath {
@@ -47,6 +85,7 @@ function Initialize-Winget {
         Start-Sleep -Seconds 2
         if (Get-WingetPath) { Write-Log 'winget installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "winget bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -54,7 +93,7 @@ function Initialize-Winget {
 
 function Install-ViaWinget {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Winget)) { return $false }
+    if (-not (Initialize-Winget)) { Set-AttemptError 'winget is not available'; return $false }
     $argl = "install --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity $ExtraArgs"
     $r = Invoke-Cli -FilePath (Get-WingetPath) -Arguments $argl -SuccessCodes $WingetOk
     Register-RestartCode $r.ExitCode
@@ -64,11 +103,11 @@ function Install-ViaWinget {
 function Update-ViaWinget {
     param([string] $Id)
     $winget = Get-WingetPath
-    if (-not $winget) { Write-Log '  winget is not available' 'err'; return $false }
+    if (-not $winget) { Set-AttemptError 'winget is not available'; Write-Log '  winget is not available' 'err'; return $false }
     $argl = "upgrade --id $Id --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"
     # not applicable, not newer, already installed: there is nothing to update
     $nothing = -1978335189, -1978335153, -1978335135
-    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes (@(0, -1978334967) + $nothing)
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes (@(0, -1978334967, -1978334965) + $nothing)
     Register-RestartCode $r.ExitCode
     if ($r.ExitCode -in $nothing) { Write-Log '  no applicable update' 'ok' }
     $r.Success
@@ -77,9 +116,9 @@ function Update-ViaWinget {
 function Uninstall-ViaWinget {
     param([string] $Id, [string] $ExtraArgs = '')
     $winget = Get-WingetPath
-    if (-not $winget) { return $false }
+    if (-not $winget) { Set-AttemptError 'winget is not available'; return $false }
     $argl = "uninstall --id $Id --exact --silent --accept-source-agreements --disable-interactivity $ExtraArgs"
-    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967)
+    $r = Invoke-Cli -FilePath $winget -Arguments $argl -SuccessCodes @(0, -1978335212, -1978334967, -1978334965)
     Register-RestartCode $r.ExitCode
     $r.Success
 }
@@ -96,6 +135,7 @@ function Initialize-Choco {
                     [Environment]::GetEnvironmentVariable('Path', 'User')
         if (Test-Cmd 'choco') { Write-Log 'Chocolatey installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "Chocolatey bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -103,7 +143,7 @@ function Initialize-Choco {
 
 function Install-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Choco)) { return $false }
+    if (-not (Initialize-Choco)) { Set-AttemptError 'choco is not available'; return $false }
     $r = Invoke-Cli -FilePath 'choco' -Arguments "install $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
     Register-RestartCode $r.ExitCode
     $r.Success
@@ -111,7 +151,7 @@ function Install-ViaChoco {
 
 function Uninstall-ViaChoco {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Test-Cmd 'choco')) { return $false }
+    if (-not (Test-Cmd 'choco')) { Set-AttemptError 'choco is not available'; return $false }
     $r = Invoke-Cli -FilePath 'choco' -Arguments "uninstall $Id -y --no-progress --limit-output $ExtraArgs" -SuccessCodes @(0, 1641, 3010)
     Register-RestartCode $r.ExitCode
     $r.Success
@@ -135,6 +175,7 @@ function Initialize-Scoop {
         Invoke-Expression "& { $installer } -RunAsAdmin"
         if (Get-ScoopShim) { Write-Log 'Scoop installed.' 'ok'; return $true }
     } catch {
+        Set-AttemptError $_
         Write-Log "Scoop bootstrap failed: $($_.Exception.Message)" 'err'
     }
     $false
@@ -142,14 +183,14 @@ function Initialize-Scoop {
 
 function Install-ViaScoop {
     param([string] $Id, [string] $ExtraArgs = '')
-    if (-not (Initialize-Scoop)) { return $false }
+    if (-not (Initialize-Scoop)) { Set-AttemptError 'scoop is not available'; return $false }
     (Invoke-Cli -FilePath (Get-ScoopShim) -Arguments "install $Id $ExtraArgs").Success
 }
 
 function Uninstall-ViaScoop {
     param([string] $Id, [string] $ExtraArgs = '')
     $shim = Get-ScoopShim
-    if (-not $shim) { return $false }
+    if (-not $shim) { Set-AttemptError 'scoop is not available'; return $false }
     (Invoke-Cli -FilePath $shim -Arguments "uninstall $Id $ExtraArgs").Success
 }
 
@@ -202,6 +243,7 @@ function Uninstall-ViaAppx {
             $removed++
         } catch {
             $failed++
+            Set-AttemptError $_
             Write-Log "  could not remove $($pkg.Name): $($_.Exception.Message)" 'warn'
         }
     }
@@ -215,6 +257,7 @@ function Uninstall-ViaAppx {
             $removed++
         } catch {
             $failed++
+            Set-AttemptError $_
             Write-Log "  could not deprovision package: $_" 'warn'
         }
     }

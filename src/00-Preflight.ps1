@@ -13,6 +13,8 @@ $Toolbox = @{
     BaseUrl    = '{{BASE_URL}}'.TrimEnd('/')
     DataDir    = (Join-Path $env:ProgramData 'Toolbox')
     Manifest   = $null
+    WebError   = ''        # why the server did not answer last time, '' once it does
+    Offline    = $null     # @{ Date } while files of the saved copy are in use, see 32-Offline
 }
 
 # Local development override:  $env:TOOLBOX_BASE = 'http://localhost:8080'
@@ -379,6 +381,13 @@ function Protect-ToolboxData {
             Move-UntrustedHistory
         }
         Set-FolderAcl $dir (New-ToolboxAcl)
+    }
+    # The README tells people to start the script in it by hand: one that was
+    # there before the lockdown is put aside right away, see 32-Offline.
+    $copy = Join-Path $Toolbox.DataDir 'offline'
+    if ([IO.Directory]::Exists($copy)) {
+        Assert-NotReparsePoint $copy
+        if (-not (Test-FolderProtected $copy)) { [IO.Directory]::Move($copy, ('{0}.untrusted-{1}' -f $copy, [guid]::NewGuid().ToString('N').Substring(0, 8))) }
     }
     # A file somebody else created earlier would keep its own owner and rules.
     foreach ($dir in $Toolbox.BackupDir, $Toolbox.HistoryDir) {

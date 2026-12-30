@@ -7,7 +7,29 @@ irm https://tools.romansafranko.com | iex
 ```
 
 That downloads one PowerShell file, relaunches itself elevated, pulls your
-catalog as JSON, and opens a GUI. Tick things, press a button, walk away.
+catalog as JSON, and opens a GUI. Put things in the plan, run it, walk away.
+
+The window opens with the **Overview**: how many catalog apps, updates, active tweaks
+and backups there are, what needs attention, the hardware and the last runs. See
+[The Overview](#the-overview).
+
+The other pages have one list each. **Apps** has a table with filter chips (all,
+installed, not installed, favourites, preinstalled), a category, sortable columns
+and, per ticked app, only the actions that fit: install, update, uninstall.
+Every row has a button for its one main action.
+Clicking a name opens a panel with the same actions for that app, a favourite
+star, and where it comes from. **System tweaks** shows for every entry what it is
+set to now, its risk, whether it can be undone and whether a restart is needed;
+a row opens into its id and the exact registry values, services, tasks and
+scripts.
+**Scripts** has the same rows. Nothing is ticked when the window opens, and
+**Presets and lists** on the Apps page opens the presets, imports a list or exports
+what is ticked. **Presets** shows ready-made sets with what of them is missing on this
+PC, and holds [your own](#your-own-presets).
+
+None of these buttons runs anything. They fill the **change plan**: the bar at the
+bottom counts it, **Review plan** opens it, and one button there runs it, apps
+first, then tweaks, then scripts. See [The change plan](#the-change-plan).
 
 > **Always include `https://` in the one-liner.** PowerShell 5.1 -- the one on a
 > fresh Windows box -- is built on .NET's `HttpWebRequest`, which refuses to
@@ -20,6 +42,38 @@ catalog as JSON, and opens a GUI. Tick things, press a button, walk away.
 Nothing is compiled and nothing is installed on the Windows side -- the GUI is
 WPF, which ships with Windows. The only thing on the server is a static file
 directory behind Caddy.
+
+## Upgrading to 2.0.0
+
+Set `version` in your private `toolbox.config.json` to `2.0.0` and publish. The
+server needs no change. History from 1.2 on stays readable and restorable, and the
+console modes work as before.
+
+The window is new:
+
+* **Nothing runs at once any more.** Every button fills one [change plan](#the-change-plan),
+  which shows risk, reversibility and restarts, finds conflicts and creates a restore
+  point first.
+* **[The run](#the-run)** shows every step, and afterwards why something failed and what
+  to try.
+* **[Overview](#the-overview)**, **Presets** with [your own](#your-own-presets),
+  **[Backups](#backups)** and a History that says what can still be undone, down to
+  single tweaks.
+* **Ctrl+K** [searches everywhere](#search-everywhere). Slovak and English, dark and
+  light, and more settings.
+* It [keeps working without internet](#without-internet) from a checked copy of the
+  release.
+
+Behaviour that changed, also in the console:
+
+* **Reinstall really reinstalls**: winget and Chocolatey are called with `--force`.
+  Before, they only looked for an upgrade and reported success.
+* **Installers cannot close Toolbox** in the middle of a run. For the time of a run it
+  sets the Windows Installer policy `DisableAutomaticApplicationShutdown`; an installer
+  may ask for a restart instead of closing a program.
+* **"Flush DNS + reset network stack"** no longer counts as failed because of the one
+  value that Windows protects.
+* Payloads and the catalog come from the saved copy when the server does not answer.
 
 ## Upgrading to 1.4.0
 
@@ -152,7 +206,7 @@ Your host goes in `toolbox.config.json`:
 ```json
 {
   "baseUrl": "https://tools.example.com",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "deploy": { "host": "you@your-server", "path": "/srv/toolbox/dist" }
 }
 ```
@@ -222,8 +276,8 @@ goes live like any other.
 ### Publishing
 
 ```powershell
-git tag v1.4.0
-git push origin v1.4.0
+git tag v2.0.0
+git push origin v2.0.0
 ```
 
 The tag must be on `main`. GitHub tests, builds, then waits: **approve the
@@ -318,6 +372,37 @@ files are the same ones. GitHub mails you when it fails. It also fails until the
 first signed release is published. GitHub pauses scheduled workflows in a
 repository without activity for 60 days.
 
+## Without internet
+
+After the window opened with the catalog from the server, it saves that release in
+the background: the catalog, every payload and `toolbox.ps1`, each one checked
+first. When the server is gone later, Toolbox goes on with this copy and a banner
+says so. Tweaks and scripts work, installs still need the internet.
+
+The one-liner itself needs the server. Without it start the saved script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\ProgramData\Toolbox\offline\toolbox.ps1
+```
+
+It asks for administrator rights as usual, prefers the server when that answers,
+and takes the `TOOLBOX_*` variables below. It is the release that ran last on this
+PC, so use the one-liner again when you are back online.
+
+* The copy is used only when the server gives no answer or an error, and only files
+  that match the hashes inside the running script. A file with **wrong content**
+  from the server is never replaced by the copy: Toolbox says that it does not
+  match and stops, because somebody may have changed it.
+* The folder is locked to administrators like the rest of the data folder. One
+  that was there before is renamed to `offline.untrusted-*`; a link is refused.
+* The console modes use the copy too (one line says so) and never save one, nor
+  does a dry run or a folder in `TOOLBOX_BASE`.
+* Without a server and without a copy the window still opens, with **Try again** in
+  place of the Overview: History, Backups and Settings work, in English, and the
+  button loads the catalog without a restart.
+* "Offline" is what Windows says about the network. A virtual adapter (VMware,
+  Hyper-V) counts as one, and then the banner says that the server does not respond.
+
 ## Headless mode
 
 `iex` cannot take parameters, so the one-liner is configured with environment
@@ -325,7 +410,7 @@ variables instead:
 
 | variable | effect |
 |---|---|
-| `TOOLBOX_PRESET` | run a preset by id or name, no GUI (`dev`, or `dev,gaming`) |
+| `TOOLBOX_PRESET` | run a preset by id or name, no GUI (`dev`, or `dev,gaming`); also one of your own |
 | `TOOLBOX_APPS` | comma-separated app ids, on top of any preset |
 | `TOOLBOX_TWEAKS` | comma-separated tweak ids |
 | `TOOLBOX_SCRIPTS` | comma-separated script ids |
@@ -439,9 +524,14 @@ Every run is recorded as one operation in
 there before it is changed, so a run that was cut off can be restored too. Dry
 runs record nothing, and only one operation runs at a time.
 
-The **History** tab lists them, newest first. **Restore selected** puts back the
-registry values, services (including delayed start), scheduled tasks, power plan
-and hibernation from before that run. Headless:
+The **History** page lists them, newest first, with what each did and what can
+still be undone; a row opens into its steps. The window compares the runs with the
+PC in the background, so the numbers appear a moment later. **Undo** opens the
+run on the **Backups** page, where you pick the tweaks to put back: registry
+values, services (including delayed start), scheduled tasks, power plan and
+hibernation from before that run. **Uninstall** and **Install again** put the apps
+of the run into the change plan. Only the newest 50 are read, **Show older** adds
+more. Headless:
 
 ```powershell
 $env:TOOLBOX_HISTORY='1'; irm https://tools.you.dev | iex
@@ -458,19 +548,35 @@ $env:TOOLBOX_RESTORE='20261227-143200-1a2b'; $env:TOOLBOX_DRYRUN='1'; irm https:
 * Apps stay unless you ask. With them, only apps that were not detected before
   the run and were detected after it are uninstalled, and apps the run removed
   are reinstalled. Removed Store apps have to come from the Microsoft Store.
-  If only apps are left, a restore without them says so and changes nothing. In
-  the window, Enter picks "settings only".
+  If only apps are left, a restore without them says so and changes nothing.
 * Scripts cannot be restored.
 * Per-user (`HKCU`) settings can only be restored by the account that made them.
-* Files that cannot be read are listed as such and never deleted.
+* Files that cannot be read are listed as such and only deleted when you ask.
+* Every action also records how long it took, the source it used, its exit code
+  and, when it failed, the reason. The listing shows the cause of a failure.
+
+## Backups
+
+The **Backups** page shows what you can go back to:
+
+* the state of tweaks before each run. Deleting one also removes it from History;
+  **Undo** on the System tweaks page still works;
+* the restore points of Windows. Windows itself restores them, Toolbox only opens
+  its tool;
+* the drivers and app lists that the two export scripts saved in your profile.
+  **Install again** plans the apps of a list that the catalog has and the PC does
+  not. A deleted one goes to the Recycle Bin.
+
+The buttons at the top add a restore point, the drivers or an app list to the
+change plan.
 
 ## Updates
 
 The window asks `winget upgrade` in the background once it is up, and again after
-every run with apps. Apps with an update show `installed 26.03 -> 26.06` in
-amber. **Select updates** ticks exactly those, **Update selected** updates the
-ticked ones and names what it left out. A run stops the query first, and so does
-closing the window. The window never waits for that; the run itself starts
+every run with apps. Apps with an update show the new version in amber, and the
+**Updates** page lists only them; its number is on the sidebar. **Update all**
+puts them in the plan, or tick some and use **Update**. A run stops the query first, and
+so does closing the window. The window never waits for that; the run itself starts
 working only after the old `winget` is gone.
 
 ```powershell
@@ -485,27 +591,53 @@ ignored, with a message.
 * Only the `winget` step of an app counts. An app without one has no update
   information, and an update never falls back to Chocolatey, which would install
   a second copy.
-* winget is not installed just to look. Without it there are no amber markers.
+* winget is not installed just to look. Without it no updates are shown.
 * "No applicable update" counts as success.
 * An update is recorded with the versions before and after. It cannot be
   restored. Older Toolbox versions show such a history entry without its verb.
 
 ## Retry and restart
 
-**Retry failed** on the History tab (or `TOOLBOX_RETRY`) runs what failed or was
+**Retry** on the History page (or `TOOLBOX_RETRY`) runs what failed or was
 never reached in an operation, after a cancel or a crash too, as a new operation
 `Retry: <title>`. It uses the current catalog entries; one that is gone counts as
 failed. `last` is the newest run with something to retry that no retry has taken
-over yet. Restores are repeated with **Restore selected** instead.
+over yet. Restores are repeated with **Undo** instead.
 
 When an installer says that a restart is needed to finish, the run ends by naming
 those apps. The window also shows **Restart pending** while Windows itself is
 waiting for one. Toolbox never restarts the computer.
 
+## Your own presets
+
+The **Presets** page has a card for every preset: **Add to plan** adds what is not in
+place yet, **Contents** lists everything with its state and lets you leave items out
+this time. A script is never counted as missing, because nothing tells whether it has
+run. **New**, **Create from this PC** (the installed catalog apps and the tweaks that are
+on), **Duplicate** and **Import** open the editor; nothing is saved before **Save
+preset**, and leaving with changes asks.
+
+Own presets are ids only and belong to the Windows account: they are in
+`presets-<SID>.json` in the data folder, which only administrators can change. At most
+100, with names of up to 60 characters. Two may share a name, for example after
+importing the same list again; the editor points it out, and the id tells them apart. A
+file that is damaged counts as none and is renamed to `*.damaged-*` at the next save.
+Ids the catalog no longer has stay in the preset, marked as not in this catalog.
+
+`TOOLBOX_LIST` shows your presets with their ids, and `TOOLBOX_PRESET` takes the id or
+the name. A preset of the catalog wins when both have the same name; a name with a comma
+needs the id.
+
+```powershell
+$env:TOOLBOX_PRESET='own.1a2b3c4d'; irm https://tools.you.dev | iex
+```
+
 ## Own lists
 
-**Export** saves what is ticked in all tabs; with nothing ticked it offers the
-installed catalog apps. **Import** replaces the ticks and installs nothing.
+**Export** (under **Presets and lists**) saves what is ticked on all pages, with
+nothing ticked the installs, tweaks and scripts of the plan, and with an empty
+plan it offers the installed catalog apps. **Import** there adds the list to the plan;
+on the Presets page it becomes a preset of your own. Neither runs anything.
 
 ```json
 { "schema": 1, "name": "Kitchen PC", "apps": ["firefox", "7zip"], "tweaks": [], "scripts": [] }
@@ -565,11 +697,14 @@ the app adds the missing ones in front of it; if one fails, the apps that need i
 are not attempted. Uninstalling a required app only warns. `build.ps1` fails on
 unknown ids, self references and cycles.
 
+`"fix": "install-wsl"` names a script (by id) that may help when the app fails to
+install. It is only offered, never run. `build.ps1` fails on an unknown one.
+
 ### Already-installed detection
 
-The Apps tab marks what you already have — a green `installed 1.134.0` beside
-the name — and a **Hide installed** toggle in the header filters them out. The
-headless listing marks them with `*`.
+The Apps page shows the installed version and the state of every app, and the
+**Installed** and **Not installed** chips filter by it. The headless listing
+marks installed apps with `*`.
 
 It is one pass over Add/Remove Programs (both HKLM hives plus HKCU) taken after
 the window is up, so startup stays instant, and repeated after every install so
@@ -598,8 +733,9 @@ it only where nothing else works. The other three are free.
 
 **Install skips what detection finds**, so a `detect` rule that matches too much
 keeps an app from being installed. **Reinstall** (`TOOLBOX_REINSTALL='1'`) runs
-the installer regardless; what it then does is up to the package manager. When
-detection cannot tell, the app is installed.
+the installer regardless, with `--force` for winget and Chocolatey, which would
+otherwise only look for an upgrade. When detection cannot tell, the app is
+installed.
 
 ### Debloat entries
 
@@ -684,11 +820,152 @@ Write-Log '  done' 'ok'
 `payloads/my-dev-setup.ps1` is already stubbed with git identity, an SSH key and
 folder creation -- edit that rather than starting from scratch.
 
+### Risk, restart, states and reversible
+
+Tweaks and scripts describe what they change with a few fields. `build.ps1`
+refuses an entry without them.
+
+| field | on | values |
+|---|---|---|
+| `risk` | tweaks, scripts | `low`, `advanced`, `high` |
+| `restart` | tweaks, scripts | `no`, `explorer` (restarts the shell), `signout`, `yes` |
+| `states` | tweaks | `{ "off": "Hidden", "on": "Visible" }`, the two words for the state |
+| `reversible` | scripts | `no`, `partly`, `unneeded` (nothing to undo) |
+
+```json
+"risk": "low", "restart": "explorer", "states": { "off": "Hidden", "on": "Visible" }
+```
+
+Slovak goes into `sk` next to the English: `"sk": { "states": { "off": "Skryté", "on": "Viditeľné" } }`.
+A tweak needs both words in both languages.
+
+Toolbox works out whether a tweak is **on**, **off** or **partly** by reading what
+it would set: its registry values, services and scheduled tasks. A service or task
+that this Windows does not have is ignored. A tweak with nothing to check has no
+state at all. Payload-only tweaks say what to look for:
+
+```json
+"detect": { "hibernation": false }
+"detect": { "powerplan": ["e9a42b02-d5df-448d-aa00-03f14749eb61"] }
+```
+
+The check only reads, so it also works without administrator rights.
+
+### Slovak texts
+
+An entry can carry its Slovak text in an `sk` block, placed after `description`
+(or after `category` when there is no description): `{ "description": "..." }`
+for an app, and `{ "name": "...", "description": "..." }` for a tweak or a
+script. Apps keep their brand names, so they get no `name`. The window shows the
+block when the language is Slovak and the English fields otherwise; an entry
+without the block simply stays English. The window's own labels live in
+`catalog/texts/sk.json`, keyed by the English text, with `"one|many"` keys for
+plural forms as three strings. `build.ps1` refuses a malformed `sk` block or
+texts file, but a missing translation is not an error.
+
+### App icons
+
+An app can show a logo: put a PNG at `catalog/icons/<app id>.png`, for example
+`catalog/icons/git.png` for `"id": "git"`. Make it 64 x 64 and at most 24 KB. An
+app without one shows its initials instead; once it is installed, the window
+shows the icon of the program on that PC, which is read from there and never
+downloaded, saved or distributed. `build.ps1` refuses a file whose name
+is not an app id, a file that is not a PNG, and one over 24 KB.
+
 ### A preset
 
-`catalog/presets.json` maps a name to lists of ids. Picking one in the header and
-pressing **Select** ticks those boxes; nothing installs until you press Install,
-so you can adjust the selection first.
+`catalog/presets.json` maps a name to lists of ids. Adding one on the **Presets** page
+puts what is not in place yet into the plan and opens it, so you can adjust it before
+anything runs. The optional `icon` is a name from `src/69-Icons.ps1`; the build refuses
+any other.
+
+## The change plan
+
+The plan page lists every step with its risk, whether it can be undone and whether
+it needs a restart. An app that others in the plan need is added by itself, and
+removing it asks first. The **plan check** beside it looks for
+
+* conflicts: an app stays that needs one you uninstall. The plan does not start
+  until one of the offered choices is taken;
+* a missing network, when the plan installs or updates something. Also stops it;
+* winget and its server (one request for the headers of one file, at most every
+  five minutes while the page is open), free space under 10 GB, a restart,
+  missing administrator rights. These only warn.
+
+**Create a restore point first** starts from the setting and can be changed for one
+plan. When Windows cannot create it, nothing has run yet: try again, go on without
+it, or cancel. A step with a higher risk has to be accepted, and again when another
+one joins. The plan is locked while it runs, is emptied once its first step has
+begun, and stays when it never got that far. After a scan, what is already so
+leaves the plan.
+
+### The run
+
+Every run of the window opens a page with one row per step. **Stop after this task**
+lets the current step finish and leaves out the rest. Other pages stay usable, and
+**Show progress** in the bar leads back. Afterwards the page has the counts and,
+for each failed step, the cause, what to try and the exit code. From there you can
+retry what failed, undo the tweaks of the run, copy an error (without your account
+and PC name) and restart when something needs it. Toolbox never forces a restart:
+a program with unsaved work can hold it up. The result stays until **Close** or the
+next run. A run that did not begin keeps the plan and goes back to it.
+
+Closing the window during a run asks first: go on, or stop after the current step
+and close then. Signing out or shutting down Windows is not held up.
+
+## The window
+
+The sidebar leads to the Overview, Apps, Updates, System tweaks, Scripts, Presets,
+History, Backups and Settings; it collapses to icons below 1100 px, or with the menu
+button. Settings holds the theme (dark, light or the Windows one), the language (English or Slovak, changed
+without a restart), the start screen, compact lists, whether a plan starts with a
+restore point and asks about a higher risk, a catalog connection check
+and the log folder. They are saved per Windows account in the data folder, as is
+the window size. The detailed log opens from the status bar.
+
+These settings are for runs of the window; the console does not use them:
+
+* **Preferred package manager**: whether winget or Chocolatey is tried first. The
+  other one stays the fallback, and updates always go through winget.
+* **Add dependencies**: when off, a missing one is a conflict in the plan. An app
+  whose dependency turns out to be missing during the run fails and says so.
+* **Skip installed apps**: when off, presets and lists install them again.
+* **Retry after a failure**: up to two more tries of an app when the network, a
+  server, the winget source or another installation got in the way, 10 and 20
+  seconds later (30 and 60 for another installation). Tweaks, scripts and the
+  restore point are never tried again.
+* **Keep history**: records older than 90 days or a year are deleted after the start
+  and after a run. Choosing less asks first. A record with a tweak that can still be
+  restored always stays, and so does one that cannot be read.
+* **Diagnostic mode**: the log gets every command with its arguments, its whole output
+  and its exit code.
+
+### Search everywhere
+
+`Ctrl+K`, or the field in the title bar, finds apps, tweaks, scripts, presets, pages
+and actions by their Slovak or English names, ids and descriptions; accents do not
+matter. The arrows, Home and End choose, Enter opens, Esc closes. `uninstall git`
+finds that action directly. An action only joins the plan, nothing runs from here.
+
+A text of the window is written in English and that text is its key in
+`catalog/texts/sk.json`; the `window` test group fails on a missing or unused one.
+
+### The Overview
+
+The page the window opens with; **Settings > Start screen** chooses another one, and
+a choice made in an older version stays.
+
+* A number is a dash until it is known, and a strip at the top says what is still
+  being read or could not be read. **Refresh** reads everything again.
+* *Needs attention* lists only what is true now: updates, a restart Windows waits
+  for, a last run that failed, a restore point that is missing or older than 30 days,
+  System protection switched off, less than 10 GB free on the system drive, and
+  preinstalled apps. Each line opens the page that helps.
+* The buttons add to the plan or open a page. Nothing runs from here.
+* *This PC* shows the processor, graphics, memory and fixed drives. Names and sizes
+  only: no serial number or other identifier is read, and nothing is measured live.
+* A PC without any history and with fewer than five catalog apps counts as a fresh
+  one: three presets take the place of the numbers, your own ones first.
 
 ## Editing the GUI
 
@@ -699,8 +976,11 @@ the load order:
 |---|---|
 | `00-Preflight.ps1` | run mode, elevation, STA and 5.1 relaunch, folder permissions, global paths |
 | `10-Log.ps1` | the synchronized state shared with the worker |
+| `12-Settings.ps1` | the window's saved settings |
+| `13-Text.ps1` | window texts and their translation |
 | `20-Util.ps1` | http fetch and content hash check, process runner, JSON helpers |
 | `30-Manifest.ps1` | catalog fetch and category grouping |
+| `32-Offline.ps1` | the saved copy of a release: where, how it is checked and written |
 | `35-Installed.ps1` | local application inventory |
 | `40-Providers.ps1` | winget / choco / scoop / direct download |
 | `45-Snapshot.ps1` | local scheduled release and file hashes |
@@ -708,11 +988,31 @@ the load order:
 | `55-Tweaks.ps1` | registry, services, tasks, power state, apply and undo |
 | `52-Apps.ps1` | updates and requirements between apps |
 | `57-History.ps1` | operation journal, restore and retry |
-| `58-Lists.ps1` | import and export of own lists |
+| `58-Lists.ps1` | import and export of own lists, the file of own presets, status of a preset |
+| `59-Plan.ps1` | the change plan: steps, requirements, conflicts, presets |
 | `60-Worker.ps1` | the background runspace |
+| `61-Failures.ps1` | why a step failed, the live steps and the summary of a run |
+| `62-Backups.ps1` | what can be gone back to: tweak backups, restore points, saved files |
 | `65-Updates.ps1` | the window's background update query |
+| `69-Icons.ps1` | icon and logo path data |
+| `70-Styles.ps1` | control templates |
 | `70-Xaml.ps1` | window layout |
+| `72-Theme.ps1` | the dark and light palettes |
+| `74-Language.ps1` | translating the window in place |
 | `80-Gui.ps1` | rendering the catalog, wiring buttons |
+| `81-Frame.ps1` | title bar, sidebar, status bar and settings |
+| `81-Settings.ps1` | settings of installs, history and the log |
+| `82-Lists.ps1` | the lists of apps, tweaks and scripts |
+| `82-LocalIcons.ps1` | icons of installed programs, for apps without a catalog icon |
+| `83-Detail.ps1` | the app detail panel and its background queries |
+| `84-Plan.ps1` | the plan page, the plan check, the bar and the start of a run |
+| `85-Run.ps1` | the page of a run: progress, result, restart, closing the window meanwhile |
+| `86-History.ps1` | the History page, and the records it shares with Backups |
+| `87-Backups.ps1` | the Backups page: lists, restore panel, deleting |
+| `88-Overview.ps1` | the Overview page: numbers, what needs attention, this PC, last runs |
+| `88-Presets.ps1` | the Presets page: cards, contents panel, the editor of own presets |
+| `89-Offline.ps1` | connection banner, the window without a catalog, saving the copy |
+| `89-Search.ps1` | search everywhere: index, results, the layer over the window |
 | `90-Headless.ps1` | the no-window renderer and id resolution |
 | `99-Main.ps1` | entry point |
 
@@ -750,8 +1050,10 @@ powershell -NoProfile -STA -File .\tools\smoke-test.ps1
 
 The suite checks the UI, catalog, worker, built headless entry point and the
 release tools. Its groups (`core`, `listing`, `headless`, `regression`,
-`history`, `history-front`, `release`, `apps`, `apps-front`, `apps-headless`,
-`apps-lists`)
+`history`, `history-front`, `backups`, `release`, `offline`, `apps`, `apps-front`,
+`apps-headless`, `apps-lists`, `plan`, `run`, `texts`, `window`, `window-lists`,
+`window-plan`, `window-run`, `window-history`, `presets`, `overview`,
+`settings`, `search`)
 run two at a time at below normal priority, so the computer stays usable;
 `-MaxParallel 4` is faster and heavier. Run a single one with `-Group history`.
 It reads the installed application inventory and uses disposable HKCU keys for
@@ -760,8 +1062,8 @@ regression tests also cover failed commands,
 cancellation, backups and scheduled copies. Services, package changes, system
 cleanup and power plans are simulated, and winget is replaced by stand-ins, one
 of them a small program built for the test. The release tests use throwaway keys, a
-web server on localhost and `openssl` from Git for Windows. No SSH connection is
-needed.
+web server on localhost (in the `offline` group one that fails on demand) and
+`openssl` from Git for Windows. No SSH connection is needed.
 
 The server script has tests of its own (Git Bash or Linux, needs Python to build
 hostile archives). CI runs both suites and `shellcheck` on every push:
@@ -805,5 +1107,6 @@ irm http://localhost:8080 | iex
 | `curl : A parameter cannot be found that matches 'sSI'` | in PowerShell `curl` is an alias for `Invoke-WebRequest`; use `curl.exe` |
 | 404 from a working Caddy | `dist/` is empty on the server -- run `.\deploy.ps1` |
 | `... does not match this Toolbox build` | the file on the server differs from the release; run `verify-release.ps1 -Url` |
+| the one-liner cannot be reached | start the saved copy, see **Without internet** |
 | `release x.y.z already exists with different content` | a version is published once; raise it |
 | no `Content-Type` on `/` | the Caddyfile `header` lines must sit inside the `route` block, after `try_files` |

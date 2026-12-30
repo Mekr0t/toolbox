@@ -27,6 +27,7 @@ $Toolbox = @{
     DataDir = (Join-Path $env:TEMP 'toolbox-preview')
     BackupDir = (Join-Path $env:TEMP 'toolbox-preview\backups')
     HistoryDir = (Join-Path $env:TEMP 'toolbox-preview\history')
+    SettingsFile = (Join-Path $env:TEMP 'toolbox-preview\settings.json')
     LogFile = (Join-Path $env:TEMP 'toolbox-preview\preview.log')
     Manifest = $null
 }
@@ -38,7 +39,7 @@ foreach ($module in Get-ChildItem (Join-Path $root 'src') -Filter *.ps1 | Sort-O
 }
 
 function Get-RemoteText {
-    param([string] $Path)
+    param([string] $Path, [switch] $WebOnly)
     Get-Content (Join-Path $Toolbox.BaseUrl ($Path -replace '/', '\')) -Raw
 }
 

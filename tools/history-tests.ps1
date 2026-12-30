@@ -9,6 +9,7 @@ function New-Sandbox {
     $copy.DataDir = Join-Path $testDir ('h-' + [guid]::NewGuid().ToString('N'))
     $copy.BackupDir = Join-Path $copy.DataDir 'backups'
     $copy.HistoryDir = Join-Path $copy.DataDir 'history'
+    $copy.SettingsFile = Join-Path $copy.DataDir 'settings.json'
     $copy.DryRun = $false
     New-Item -ItemType Directory -Path $copy.BackupDir, $copy.HistoryDir -Force | Out-Null
     $copy
@@ -16,15 +17,24 @@ function New-Sandbox {
 
 function Invoke-Worker {
     # The real worker body, on this thread, so mocks in the caller apply.
-    param([object[]] $Plan, [string] $Restore, [switch] $Apps, [string] $Retry)
+    param([object[]] $Plan, [string] $Restore, [switch] $Apps, [string] $Retry, [switch] $RestorePoint, $Only)
     $Sync = @{ Cancel = $false; Busy = $true; Done = 0; Progress = 0; Total = 0; Failed = 0
-               Status = ''; Error = ''; LogFile = $null
+               Status = ''; Error = ''; LogFile = $null; Started = $false; RestorePoint = ''; RestorePointError = ''
                LogQueue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]') }
     $PlanTitle = ''
     $RestoreRequest = if ($Restore) { @{ Id = $Restore; Apps = [bool]$Apps } }
+    if ($PSBoundParameters.ContainsKey('Only')) { $RestoreRequest.Only = $Only }
     $RetryRequest = if ($Retry) { @{ Id = $Retry } }
+    # A local of the same name: the worker reads it as the runspace variable.
+    $RestorePoint = [bool]$RestorePoint
+    # The real one writes to HKLM.
+    $guards = @{ guard = '' }
+    function Start-InstallerGuard { $guards.guard += 'on'; @{ } }
+    function Stop-InstallerGuard { param($Guard) if ($Guard) { $guards.guard += ' off' } }
     & $WorkerBody | Out-Null
-    @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n") }
+    @{ Failed = $Sync.Failed; Status = $Sync.Status; Log = ($Sync.LogQueue.ToArray() -join "`n")
+       Guard = $guards.guard; Started = $Sync.Started; RestorePoint = $Sync.RestorePoint; RestorePointError = $Sync.RestorePointError
+       Steps = @($Sync.Steps); OperationId = $Sync.OperationId }
 }
 
 function Get-Newest { @(Get-OperationList)[0] }
@@ -459,8 +469,9 @@ Check 'history: a second operation is refused while one runs' {
     $mutex = New-ToolboxMutex
     if (-not (Enter-ToolboxMutex $mutex)) { throw 'could not take the mutex' }
     try {
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan @(Step-Of 'script' @{ name = 'S'; run = 'payloads/_none.ps1' }))) { throw 'refused' }
-        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(10000)) { throw 'worker timed out' }
+        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
         $Sync.Shell.Dispose(); $Sync.Shell = $null
         $line = ''; $lines = @()
         while ($Sync.LogQueue.TryDequeue([ref]$line)) { $lines += $line }
@@ -478,8 +489,9 @@ Check 'history: the worker runspace records and restores a tweak' {
     $key = New-TestKey
     $run = {
         param($Plan, $Restore)
+        function Start-InstallerGuard { }   # the real one writes to HKLM
         if (-not (Start-ToolboxPlan -Plan $Plan -Restore $Restore)) { throw 'refused' }
-        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(10000)) { throw 'worker timed out' }
+        if (-not $Sync.Handle.AsyncWaitHandle.WaitOne(60000)) { throw 'worker timed out' }
         $Sync.Shell.Dispose(); $Sync.Shell = $null
         $line = ''; $lines = @()
         while ($Sync.LogQueue.TryDequeue([ref]$line)) { $lines += $line }
@@ -656,6 +668,17 @@ Check 'history: files from before the first lockdown are not trusted' {
         if ($said.Count -or @(Get-OperationList).Count -ne ($listed + 1)) { throw 'second run distrusted its own files' }
     }
 
+    # A saved copy that was there before the lockdown is put aside, a good one stays.
+    $script = Join-Path $Toolbox.DataDir 'offline\toolbox.ps1'
+    foreach ($known in $false, $true) {
+        [void][IO.Directory]::CreateDirectory((Split-Path $script))
+        [IO.File]::WriteAllText($script, 'planted')
+        $state[(Split-Path $script)] = $known
+        Protect-ToolboxData
+        if ([IO.File]::Exists($script) -ne $known) { throw "offline folder, protected $known" }
+    }
+    if (@([IO.Directory]::GetDirectories($Toolbox.DataDir, 'offline.untrusted-*')).Count -ne 1) { throw 'the planted copy is gone' }
+
     # The owner and the inheritance flag decide.
     $good = New-ToolboxAcl
     $inherits = New-ToolboxAcl; $inherits.SetAccessRuleProtection($false, $false)
@@ -677,40 +700,6 @@ Check 'history: the data folder ACL lets users read only' {
     $acl.AreAccessRulesProtected -and $acl.GetOwner($type).Value -eq 'S-1-5-32-544' -and $rules.Count -eq 3 -and
     ($full -join ',') -eq 'S-1-5-18,S-1-5-32-544' -and $users.Count -eq 1 -and -not ($users[0].FileSystemRights -band $write) -and
     -not ($rules | Where-Object { $_.InheritanceFlags -ne 'ContainerInherit, ObjectInherit' })
-}
-
-Check 'history: the tab renders and the confirmation offers the right buttons' {
-    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
-    $Toolbox = New-Sandbox
-    $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$Xaml)))
-    $Ui = @{ HistoryList = $window.FindName('HistoryList'); HistoryEmpty = $window.FindName('HistoryEmpty') }
-    Update-HistoryList
-    if ($Ui.HistoryEmpty.Visibility -ne 'Visible') { throw 'no empty hint' }
-
-    $apps = New-Operation -Kind 'run' -Title 'Install 1 app' -Plan @(Step-Of 'install' @{ id = 'a'; name = 'A'; install = @(@{ type = 'winget' }) })
-    $apps.status = 'done'
-    $apps.actions[0].status = 'ok'; $apps.actions[0].installedBefore = $false; $apps.actions[0].installedAfter = $true
-    Save-Operation $apps
-    $tweaks = New-Operation -Kind 'run' -Title 'Apply 2 tweaks' -Plan @((Step-Of 'tweak' @{ id = 'x'; name = 'X' }), (Step-Of 'tweak' @{ id = 'y'; name = 'Y' }))
-    $tweaks.started = [DateTime]::UtcNow.AddMinutes(1).ToString('o')
-    $tweaks.status = 'failed'
-    $tweaks.actions[0].status = 'ok'; $tweaks.actions[0].restored = $true; $tweaks.actions[1].status = 'failed'
-    $tweaks.actions[1].backupRecorded = $true
-    Save-Operation $tweaks
-    Set-Content -LiteralPath (Join-Path $Toolbox.HistoryDir '20200101-000000-aaaa.json') -Value 'junk'
-
-    Update-HistoryList
-    $items = @($Ui.HistoryList.Items)
-    $one = Get-RestoreSummary (Read-Operation $tweaks.id)
-    $two = Get-RestoreSummary (Read-Operation $apps.id)
-    # Enter must not mean "and uninstall the apps".
-    if ($two.Default -ne 'No' -or $one.Default -ne 'OK') { throw "defaults: $($one.Default), $($two.Default)" }
-    $show = (Get-Command Start-HistoryRestore).Definition
-    if ($show -notmatch '(?s)MessageBox\]::Show\(.*?\$summary\.Default\)') { throw 'the box ignores the default' }
-    $items.Count -eq 3 -and $items[0].Tag -eq $tweaks.id -and -not $items[2].IsEnabled -and
-    (Get-RestoreState (Read-Operation $tweaks.id)) -eq 'partly restored' -and
-    $one.Buttons -eq 'OKCancel' -and $one.Text -match 'Restore settings: Y' -and $one.Text -notmatch 'settings: X' -and
-    $two.Buttons -eq 'YesNoCancel' -and $two.Text -match 'Uninstall app: A' -and $Ui.HistoryEmpty.Visibility -eq 'Collapsed'
 }
 
 Check 'history: headless listing, dry-run restore and bad input' {

@@ -4,6 +4,7 @@
     "name": "Ventoy",
     "category": "Recovery",
     "description": "Drop ISOs on a USB stick and boot any of them",
+    "sk": { "description": "Viac systémov na jednom USB" },
     "install": [
       { "type": "winget", "id": "Ventoy.Ventoy" },
       { "type": "choco",  "id": "ventoy" }
@@ -14,6 +15,7 @@
     "name": "Sysinternals Suite",
     "category": "Recovery",
     "description": "Autoruns, Process Explorer, TCPView and the rest",
+    "sk": { "description": "Autoruns, Process Explorer a ďalšie" },
     "install": [
       { "type": "winget", "id": "Microsoft.Sysinternals.Suite" },
       { "type": "choco",  "id": "sysinternals" }
@@ -24,6 +26,7 @@
     "name": "CrystalDiskInfo",
     "category": "Recovery",
     "description": "SMART health - tells you a drive is dying before it does",
+    "sk": { "description": "Zdravie diskov" },
     "install": [
       { "type": "winget", "id": "CrystalDewWorld.CrystalDiskInfo" },
       { "type": "choco",  "id": "crystaldiskinfo" }
@@ -34,6 +37,7 @@
     "name": "Bulk Crap Uninstaller",
     "category": "Recovery",
     "description": "Removes leftovers the normal uninstaller misses",
+    "sk": { "description": "Dôkladné odinštalovanie" },
     "detect": { "name": "BCUninstaller|Bulk Crap" },
     "install": [
       { "type": "winget", "id": "Klocman.BulkCrapUninstaller" },
@@ -45,6 +49,7 @@
     "name": "CrystalDiskMark",
     "category": "Recovery",
     "description": "Drive speed benchmark",
+    "sk": { "description": "Meranie rýchlosti disku" },
     "install": [
       { "type": "winget", "id": "CrystalDewWorld.CrystalDiskMark" },
       { "type": "choco",  "id": "crystaldiskmark" }

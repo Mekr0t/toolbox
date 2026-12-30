@@ -4,6 +4,7 @@
     "name": "Firefox",
     "category": "Browsers",
     "description": "Mozilla Firefox",
+    "sk": { "description": "Webový prehliadač" },
     "link": "https://mozilla.org/firefox",
     "install": [
       { "type": "winget", "id": "Mozilla.Firefox" },
@@ -15,6 +16,7 @@
     "name": "Brave",
     "category": "Browsers",
     "description": "Chromium browser with built-in blocking",
+    "sk": { "description": "Prehliadač s blokovaním reklám" },
     "install": [
       { "type": "winget", "id": "Brave.Brave" },
       { "type": "choco",  "id": "brave" }
@@ -24,6 +26,8 @@
     "id": "chrome",
     "name": "Google Chrome",
     "category": "Browsers",
+    "description": "Google's web browser",
+    "sk": { "description": "Webový prehliadač od Googlu" },
     "install": [
       { "type": "winget", "id": "Google.Chrome" },
       { "type": "choco",  "id": "googlechrome" }
@@ -34,6 +38,7 @@
     "name": "LibreWolf",
     "category": "Browsers",
     "description": "Hardened Firefox fork",
+    "sk": { "description": "Firefox s prísnejším súkromím" },
     "install": [
       { "type": "winget", "id": "LibreWolf.LibreWolf" }
     ]
@@ -43,6 +48,7 @@
     "name": "Tor Browser",
     "category": "Browsers",
     "description": "Privacy-focused web browser",
+    "sk": { "description": "Prehliadač pre anonymitu" },
     "install": [
       { "type": "winget", "id": "TorProject.TorBrowser" },
       { "type": "choco",  "id": "tor-browser" }

@@ -31,6 +31,14 @@ function Get-CatalogItem {
         Select-Object -First 1
 }
 
+function Find-OwnPreset {
+    # An own preset by id or name, shaped like one of the catalog.
+    param([string] $Wanted)
+    $found = Read-OwnPresets
+    if ($found.Problem) { Write-Console 'warn' "The file with your own presets is $($found.Problem): $(Get-OwnPresetPath)" }
+    $found.Items | Where-Object { $_.id -eq $Wanted -or $_.name -eq $Wanted } | Select-Object -First 1
+}
+
 function Resolve-HeadlessPlan {
     # -> @{ Plan = <action list>; Unknown = <ids that matched nothing> }
     $wanted  = @{ apps = @(); tweaks = @(); scripts = @() }
@@ -49,6 +57,7 @@ function Resolve-HeadlessPlan {
         $preset = @($Toolbox.Manifest.presets) | Where-Object {
             (Get-ItemProp $_ 'id' '') -eq $name -or (Get-ItemProp $_ 'name' '') -eq $name
         } | Select-Object -First 1
+        if (-not $preset) { $preset = Find-OwnPreset $name }
 
         if (-not $preset) { $unknown += "preset:$name"; continue }
         Write-Console 'step' ('preset: {0}' -f (Get-ItemProp $preset 'name' $name))
@@ -144,9 +153,9 @@ function Show-ToolboxCatalogShort {
         }
     }
 
-    $presets = @($Toolbox.Manifest.presets)
+    $presets = @(Get-AllPresets)
     Write-Console 'step' ("`nPRESETS  ({0})" -f $presets.Count)
-    Write-WrappedList -Label '' -Items @($presets | ForEach-Object { Get-ItemProp $_ 'name' '' })
+    Write-WrappedList -Label '' -Items @($presets | ForEach-Object { $_.Name + $(if ($_.Own) { ' (yours)' }) })
 
     Write-Console 'dim' "`nIds and install state:  `$env:TOOLBOX_LIST='1'"
     0
@@ -172,12 +181,9 @@ function Show-ToolboxCatalog {
     }
 
     Write-Console 'step' "`nPRESETS"
-    foreach ($preset in @($Toolbox.Manifest.presets)) {
-        $counts = '{0} apps, {1} tweaks, {2} scripts' -f
-            @(Get-ItemProp $preset 'apps' @()).Count,
-            @(Get-ItemProp $preset 'tweaks' @()).Count,
-            @(Get-ItemProp $preset 'scripts' @()).Count
-        Write-Host ("    {0,-26} {1}" -f (Get-ItemProp $preset 'id' ''), (Get-ItemProp $preset 'name' ''))
+    foreach ($preset in Get-AllPresets) {
+        $counts = '{0} apps, {1} tweaks, {2} scripts' -f @($PresetKinds | ForEach-Object { @(Get-PresetIds $preset $_).Count })
+        Write-Host ("    {0,-26} {1}{2}" -f $preset.Id, $preset.Name, $(if ($preset.Own) { ' (yours)' }))
         Write-Console 'dim' ("    {0,-26} {1}" -f '', $counts)
     }
 
@@ -212,6 +218,11 @@ function Show-ToolboxHistory {
         $state = Get-RestoreState $op
         Write-Console 'info' ('{0}  {1}  {2,-11}  {3}  ({4}){5}' -f $op.id, (Get-OperationTime $op), (Get-OperationStatus $op),
             $op.title, (Get-OperationCounts $op), $(if ($state) { "  [$state]" }))
+        $bad = @($op.actions | Where-Object { $_.status -eq 'failed' -and $_.error })
+        if ($bad) {
+            Write-Console 'dim' ('  {0}: {1}{2}' -f (Get-ItemProp $bad[0].item 'name' ''), (Get-FailureLine (Get-FailureInfo $bad[0])),
+                $(if ($bad.Count -gt 1) { "  and $($bad.Count - 1) more" }))
+        }
     }
     Write-Console 'dim' "`nRestore one:  `$env:TOOLBOX_RESTORE='<id>' (or 'last'); irm $($Toolbox.BaseUrl) | iex"
     0

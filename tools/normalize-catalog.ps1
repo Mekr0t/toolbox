@@ -16,7 +16,7 @@ $bs      = [string][char]92
 $changed = 0
 
 foreach ($file in Get-ChildItem $Path -Recurse -Filter *.json) {
-    $text = Get-Content $file.FullName -Raw
+    $text = Get-Content $file.FullName -Raw -Encoding UTF8
     $fixed = $text
     while ($fixed.Contains($bs + $bs)) { $fixed = $fixed.Replace($bs + $bs, $bs) }
     $fixed = $fixed.Replace($bs, $bs + $bs)

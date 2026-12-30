@@ -52,6 +52,7 @@ if ($OutDir) {
 . (Join-Path $root 'src\20-Util.ps1')            # Get-TextHash, as the client computes it
 . (Join-Path $root 'tools\release-lib.ps1')
 . (Join-Path $root 'src\52-Apps.ps1')            # Assert-Requirements
+. (Join-Path $root 'src\69-Icons.ps1')           # $IconData
 
 # Both end up between single quotes in the script, where PowerShell takes
 # U+2018 to U+201B for an apostrophe too.
@@ -75,6 +76,23 @@ function Write-Utf8NoBom {
 
 # --- 1. catalog -> manifest.json --------------------------------------------
 
+function Assert-Risk {
+    # What the window tells people before they change something is never optional.
+    param([string] $File, [string] $Kind, $Item)
+    $where = "${File}: '$($Item.id)'"
+    if ($Item.risk -cnotin 'low', 'advanced', 'high') { throw "$where needs a 'risk' of low, advanced or high" }
+    if ($Item.restart -cnotin 'no', 'explorer', 'signout', 'yes') { throw "$where needs a 'restart' of no, explorer, signout or yes" }
+    if ($Kind -eq 'scripts') {
+        if ($Item.reversible -cnotin 'no', 'partly', 'unneeded') { throw "$where needs a 'reversible' of no, partly or unneeded" }
+        return
+    }
+    foreach ($states in $Item.states, $(if ($Item.sk) { $Item.sk.states } else { $Item.states })) {
+        foreach ($key in 'off', 'on') {
+            if (-not $states -or $states.$key -isnot [string] -or -not $states.$key.Trim()) { throw "$where needs the texts 'off' and 'on' in 'states'" }
+        }
+    }
+}
+
 function Read-CatalogDir {
     param([string] $Name)
     $dir = Join-Path $root "catalog\$Name"
@@ -84,7 +102,7 @@ function Read-CatalogDir {
         try {
             # PS 5.1 hands a JSON array to the pipeline as ONE object, so @() would
             # wrap it instead of unrolling it.
-            $data   = Get-Content $file.FullName -Raw | ConvertFrom-Json
+            $data   = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             $parsed = if ($data -is [Array]) { $data } else { @($data) }
         } catch {
             throw "$($file.Name): invalid JSON - $($_.Exception.Message)"
@@ -92,6 +110,16 @@ function Read-CatalogDir {
         foreach ($item in $parsed) {
             if (-not $item.id)   { throw "$($file.Name): an entry is missing 'id'" }
             if (-not $item.name) { throw "$($file.Name): '$($item.id)' is missing 'name'" }
+            # the Slovak texts: { "name": ..., "description": ... }, both optional
+            if ($item.PSObject.Properties['sk']) {
+                if ($item.sk -isnot [Management.Automation.PSCustomObject]) { throw "$($file.Name): '$($item.id)' has an 'sk' that is not an object" }
+                foreach ($property in $item.sk.PSObject.Properties) {
+                    if ($property.Name -ceq 'states' -and $Name -eq 'tweaks') { continue }   # see Assert-Risk
+                    if ($property.Name -notin 'name', 'description') { throw "$($file.Name): '$($item.id)' has an unknown key 'sk.$($property.Name)'" }
+                    if ($property.Value -isnot [string] -or -not $property.Value.Trim()) { throw "$($file.Name): '$($item.id)' has an empty or non-string 'sk.$($property.Name)'" }
+                }
+            }
+            if ($Name -in 'tweaks', 'scripts') { Assert-Risk $file.Name $Name $item }
             $items += $item
         }
         Write-Host ("  {0,-24} {1,3} entries" -f $file.Name, @($parsed).Count) -ForegroundColor DarkGray
@@ -106,8 +134,37 @@ $scripts = Read-CatalogDir 'scripts'
 $presets = @()
 $presetFile = Join-Path $root 'catalog\presets.json'
 if (Test-Path $presetFile) {
-    $data    = Get-Content $presetFile -Raw | ConvertFrom-Json
+    $data    = Get-Content $presetFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $presets = if ($data -is [Array]) { $data } else { @($data) }
+}
+
+# window texts, one file per language
+$texts = [ordered]@{}
+foreach ($file in Get-ChildItem (Join-Path $root 'catalog\texts') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name) {
+    try { $texts[$file.BaseName] = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { throw "$($file.Name): invalid JSON - $($_.Exception.Message)" }
+    # a string is one text; an array is the singular and plural forms for Get-PluralText
+    foreach ($property in $texts[$file.BaseName].PSObject.Properties) {
+        $value = $property.Value
+        if ($value -is [string]) {
+            if (-not $value.Trim()) { throw "$($file.Name): '$($property.Name)' is empty" }
+        } elseif ($value -is [Array]) {
+            if ($property.Name -notmatch '^[^|]+\|[^|]+$') { throw "$($file.Name): '$($property.Name)' is an array, so its key must be 'one|many'" }
+            $bad = @($value | Where-Object { $_ -isnot [string] -or -not $_.Trim() })
+            if (@($value).Count -ne 3 -or $bad) { throw "$($file.Name): '$($property.Name)' must be exactly three non-empty strings" }
+        } else {
+            throw "$($file.Name): '$($property.Name)' must be a non-empty string or an array of three strings"
+        }
+    }
+}
+
+# app icons, <app id>.png; the window shows initials for an app without one
+$icons = [ordered]@{}
+foreach ($file in Get-ChildItem (Join-Path $root 'catalog\icons') -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name) {
+    if ($apps.id -cnotcontains $file.BaseName) { throw "$($file.Name): there is no app with this id" }
+    $bytes = [IO.File]::ReadAllBytes($file.FullName)
+    if ($bytes.Length -gt 24KB -or [BitConverter]::ToString($bytes, 0, 4) -ne '89-50-4E-47') { throw "$($file.Name): not a PNG of at most 24 KB" }
+    $icons[$file.BaseName] = [Convert]::ToBase64String($bytes)
 }
 
 # duplicate ids would make presets ambiguous
@@ -117,10 +174,16 @@ foreach ($set in @(@{ N = 'apps'; V = $apps }, @{ N = 'tweaks'; V = $tweaks }, @
 }
 
 Assert-Requirements $apps
+foreach ($app in $apps) {
+    if ($app.PSObject.Properties['fix'] -and $scripts.id -cnotcontains $app.fix) { throw "app '$($app.id)' has a 'fix' that is not a script: '$($app.fix)'" }
+}
 
 # presets referencing entries that no longer exist are a warning, not an error
 $known = @{ apps = $apps.id; tweaks = $tweaks.id; scripts = $scripts.id }
 foreach ($preset in $presets) {
+    if ($preset.PSObject.Properties['icon'] -and ($preset.icon -isnot [string] -or $IconData.Keys -cnotcontains $preset.icon)) {
+        throw "preset '$($preset.id)' has an 'icon' that is not in src\69-Icons.ps1: '$($preset.icon)'"
+    }
     foreach ($kind in 'apps', 'tweaks', 'scripts') {
         foreach ($id in @($preset.$kind)) {
             if ($id -and $known[$kind] -notcontains $id) {
@@ -137,7 +200,11 @@ $manifestJson = [ordered]@{
     tweaks    = $tweaks
     scripts   = $scripts
     presets   = $presets
+    texts     = $texts
+    icons     = $icons
 } | ConvertTo-Json -Depth 12
+# Plain ASCII, so that no server, proxy or editor can damage an accent.
+$manifestJson = [regex]::Replace($manifestJson, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
 Write-Utf8NoBom -Path (Join-Path $dist 'manifest.json') -Text $manifestJson
 
 # --- 2. payloads -------------------------------------------------------------
