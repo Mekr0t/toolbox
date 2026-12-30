@@ -358,29 +358,48 @@ function Build-Panel {
 # --- texts and states --------------------------------------------------------
 
 function Get-AppInfo {
-    # What the row and the detail panel say about an app.
+    # What the row and the detail panel say about an app. Reason says why a state
+    # is less than one would like to know.
     param([hashtable] $App)
     $update = $App['update']
+    $unknown = Test-InstalledUnknown $App
+    $reason = ''
     $installed = [bool]$App['installed'] -or [bool]$update
     $version = '' + $App['installedVersion']
     if (-not $version -and $update) { $version = '' + $update.Current }
     if (Test-Debloat $App) {
-        $look = if ($installed) { 4, (Get-Text 'Preinstalled'), 'checkmark', 'Fg' }
-                else { 5, (Get-Text 'Not on this PC'), 'subtract', 'Muted' }
+        $look = if ($installed) { 6, (Get-Text 'Preinstalled'), 'checkmark', 'Fg' }
+                elseif ($unknown) { 7, (Get-Text 'Unknown'), 'info', 'Amber' }
+                else { 8, (Get-Text 'Not on this PC'), 'subtract', 'Muted' }
+        if ($unknown) { $reason = Get-Text 'The list of Store apps could not be read' }
         $version = ''
     } elseif ($update) { $look = 1, (Get-Text 'New version'), 'arrow-up', 'Amber' }
-    elseif ($installed) { $look = 2, (Get-Text 'Up to date'), 'checkmark', 'Ok' }
-    elseif ($App.ContainsKey('installed')) { $look = 3, (Get-Text 'Not installed'), 'subtract', 'Muted'; $version = '' }
-    else { $look = 6, (Get-Text 'Checking'), 'subtract', 'Muted'; $version = '' }
-    @{ Installed = $installed; Version = $version; Available = $(if ($update) { '' + $update.Available } else { '' })
+    elseif ($installed) {
+        if ($App['updateChecked']) { $look = 2, (Get-Text 'Up to date'), 'checkmark', 'Ok' }
+        else { $look = 3, (Get-Text 'Installed'), 'checkmark', 'Fg'; $reason = Get-UpdateUnknownReason $App }
+    }
+    elseif ($unknown) { $look = 4, (Get-Text 'Unknown'), 'info', 'Amber'; $version = ''; $reason = Get-Text 'The list of Store apps could not be read' }
+    elseif ($App.ContainsKey('installed')) { $look = 5, (Get-Text 'Not installed'), 'subtract', 'Muted'; $version = '' }
+    else { $look = 9, (Get-Text 'Checking'), 'subtract', 'Muted'; $version = '' }
+    @{ Installed = $installed; Version = $version; Available = $(if ($update) { '' + $update.Available } else { '' }); Reason = $reason
        Rank = $look[0]; State = $look[1]; Icon = $look[2]; Colour = $look[3] }
+}
+
+function Get-UpdateUnknownReason {
+    # Why nothing says whether an installed app is up to date.
+    param([hashtable] $App)
+    if (-not (Get-AppWingetId $App)) { Get-Text 'Toolbox does not check updates of this app' }
+    elseif (-not (Test-Online)) { Get-Text 'Updates are checked once you are online' }
+    elseif ($Ui.UpdateFailed -and -not ($Ui.Query -or $Ui.QueryDue)) { Get-Text 'Updates could not be checked' }
+    else { Get-Text 'Looking for updates' }
 }
 
 function Get-AppActions {
     # The actions that make sense for this app as it is now.
     param([hashtable] $App)
     $installed = [bool]$App['installed'] -or [bool]$App['update']
-    if (Test-Debloat $App) { if ($installed) { 'uninstall' }; return }
+    # Unknown is offered too: the run looks at the PC again before it acts.
+    if (Test-Debloat $App) { if ($installed -or (Test-InstalledUnknown $App)) { 'uninstall' }; return }
     if (-not $installed) { if (@($App['install'] | Where-Object { $_ }).Count) { 'install' }; return }
     if ($App['update']) { 'update' }
     'uninstall'
@@ -596,7 +615,8 @@ function Set-RowState {
     # In the tightest layout the icon stands alone. Only something painted has a tooltip.
     $cell = $Row.State.Parent
     $cell.Background = [Windows.Media.Brushes]::Transparent
-    $cell.ToolTip = $info.State
+    $cell.ToolTip = if ($info.Reason) { "$($info.State)`n$($info.Reason)" } else { $info.State }
+    [Windows.Automation.AutomationProperties]::SetHelpText($Row.Name, $info.Reason)
     [Windows.Automation.AutomationProperties]::SetName($Row.Name, ('{0}, {1}' -f $Row.Title.Text, $info.State))
     Set-RowButton $Row
 }
@@ -697,7 +717,7 @@ function Test-AppShown {
         if ($debloat) { return $false }
         $installed = [bool]$app['installed'] -or [bool]$app['update']
         if ($Filter -eq 'installed' -and -not $installed) { return $false }
-        if ($Filter -eq 'missing' -and $installed) { return $false }
+        if ($Filter -eq 'missing' -and ($installed -or (Test-InstalledUnknown $app))) { return $false }
         if ($Filter -eq 'favourites' -and $Settings['favourites'] -cnotcontains $Row.Id) { return $false }
     }
     -not $Category -or [string]$app['category'] -eq $Category

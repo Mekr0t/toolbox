@@ -53,8 +53,8 @@ function Set-NetworkState {
         if ($Ui.Page -eq 'plan') { Update-PlanCheck }
         Update-PlanBar
     }
-    Update-EmptyTexts
-    Update-Detail
+    # The rows say why updates are not known.
+    Update-AppList
 }
 
 function Step-Connection {

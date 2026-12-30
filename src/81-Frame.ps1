@@ -74,7 +74,10 @@ function Update-PageHeader {
             $title = Get-Text 'Apps'
             $apps = @($Toolbox.Manifest.apps | Where-Object { $_ -and (Get-ItemProp $_ 'category' '') -ne 'Debloat' })
             $installed = @($apps | Where-Object { Get-ItemProp $_ 'installed' $false }).Count
-            $sub = Get-Text '{0} in the catalog, {1}' (Get-PluralText $apps.Count 'app' 'apps') (Get-PluralText $installed 'installed' 'installed')
+            $count = Get-PluralText $apps.Count 'app' 'apps'
+            # A number that may be too low is not said.
+            $sub = if (@($apps | Where-Object { Test-InstalledUnknown $_ }).Count) { Get-Text '{0} in the catalog' $count }
+                   else { Get-Text '{0} in the catalog, {1}' $count (Get-PluralText $installed 'installed' 'installed') }
         }
         'updates' {
             $title = Get-Text 'Updates'

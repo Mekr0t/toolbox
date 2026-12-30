@@ -140,7 +140,8 @@ function Get-PresetOffer {
 
 function Get-PresetStatusText {
     param([hashtable] $Preset, [hashtable] $Status)
-    if (-not $Status.Known) { Get-Text 'Checking' }
+    if ($Status.Unknown) { Get-Text '{0} of {1} unknown' $Status.Unknown $Status.Total }
+    elseif (-not $Status.Known) { Get-Text 'Checking' }
     elseif ($Status.Missing) { Get-Text '{0} of {1} missing' $Status.Missing $Status.Total }
     elseif ($Preset.Scripts.Count) { Get-Text 'Only scripts are left to run' }
     else { Get-Text 'Everything is in place' }
@@ -626,6 +627,7 @@ function Get-EditItems {
 function Get-EditNote {
     param([string] $Kind, [hashtable] $Item)
     if ($Kind -eq 'apps' -and (Test-PlanAppPresent $Item)) { (Get-Text 'Installed').ToLower() }
+    elseif ($Kind -eq 'apps' -and (Test-InstalledUnknown $Item)) { (Get-Text 'Unknown').ToLower() }
     elseif ($Kind -eq 'tweaks' -and (Get-TweakStateName ([string]$Item['id'])) -eq 'on') { (Get-Text 'On').ToLower() }
 }
 
@@ -851,7 +853,11 @@ function Register-PresetEvents {
     $Ui.EditFilter.Add_TextChanged({ Set-EditFilter })
     $Ui.BtnPresetAdd.Add_Click({    Add-PresetToPlan $Ui.PresetOpen $Ui.PresetOff })
     $Ui.BtnPresetImport.Add_Click({ if (-not $Ui.Running) { Start-PresetImport } })
-    $Ui.BtnPresetPc.Add_Click({     Open-PresetEditor (New-PresetFromPc) })
+    $Ui.BtnPresetPc.Add_Click({
+        $unsure = @(Get-UnexportableApps $Toolbox.Manifest.apps)
+        if ($unsure) { Add-LogLine 'warn' "Left out of the preset, it is not known whether they are installed: $($unsure -join ', ')" }
+        Open-PresetEditor (New-PresetFromPc)
+    })
     $Ui.BtnPresetNew.Add_Click({    Open-PresetEditor })
     $Ui.BtnEditSave.Add_Click({     Save-PresetEdit })
     $Ui.BtnEditCancel.Add_Click({   Close-PresetEditor })
