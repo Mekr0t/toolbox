@@ -511,6 +511,9 @@ function New-HistoryStep {
     # What a run was at when it died, and what it never got to.
     if ($Record.Status -ne 'running') { if ($status -eq 'running') { $status = 'interrupted' } elseif ($status -eq 'pending') { $status = 'skipped' } }
     $words = @(if ($Action.reason -eq 'installed') { Get-Text 'already installed' } else { Get-StatusWord $status })
+    if ($Action.reason -eq 'needed') {
+        $words += Get-Text '{0} was not uninstalled and still needs it' (Get-ActionName @{ kind = 'uninstall'; item = $Action.neededBy })
+    }
     if ($Action.retries) { $words += Get-RetryText $Action.retries }
     if ($Action.restored) { $words += Get-Text 'restored' }
     if ($Action.reboot) { $words += Get-Text 'restart needed' }
@@ -522,6 +525,9 @@ function New-HistoryStep {
     $line = New-Object Windows.Controls.DockPanel
     $tag = New-Text ($words -join ', ') 13 $colour
     $tag.Margin = '14,0,0,0'
+    # A long reason wraps and leaves the name of the step its place.
+    $tag.MaxWidth = 360
+    $tag.TextAlignment = 'Right'
     [Windows.Controls.DockPanel]::SetDock($tag, 'Right')
     [void]$line.Children.Add($tag)
     $label = '{0}: {1}' -f (Get-KindVerb ([string]$Action.kind)), (Get-ActionName $Action)

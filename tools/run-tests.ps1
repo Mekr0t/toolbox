@@ -586,6 +586,121 @@ Check 'run: the console history names the cause' {
     $true
 }
 
+# --- what an app that stays still needs ------------------------------------------
+
+# Mocks, in the scope of each check: $world is what is on the PC, $fail says which
+# uninstalls return false, 'throw' instead, and 'gone' fails but removes the app.
+$UninstallMocks = {
+    $world = @{}
+    $fail = @{}
+    $calls = New-Object Collections.ArrayList
+    $looks = @{ n = 0 }
+    function Get-DetectedState { param($Apps) $looks.n++; , @($Apps | ForEach-Object { $world[$_.id] }) }
+    function Install-CatalogApp { param($App) $world[$App.id] = $true; $true }
+    function Uninstall-CatalogApp {
+        param($App)
+        [void]$calls.Add($App.id)
+        if ($fail[$App.id] -eq 'throw') { throw 'the uninstaller broke' }
+        if ($fail[$App.id] -eq 'gone') { $world[$App.id] = $false }
+        if ($fail[$App.id]) { return $false }
+        $world[$App.id] = $false
+        $true
+    }
+}
+
+function New-UninstallSandbox {
+    # top needs mid, mid needs base; other stands alone.
+    $apps = (New-TestApp 'base'), (New-TestApp 'mid' @('base')), (New-TestApp 'top' @('mid')), (New-TestApp 'other')
+    New-AppSandbox $apps
+}
+
+function Invoke-Uninstall {
+    param([string[]] $Ids)
+    foreach ($app in $Toolbox.Manifest.apps) { $world[$app.id] = $true }
+    $calls.Clear()
+    Invoke-Worker @($Ids | ForEach-Object { $id = $_; Step-Of 'uninstall' @($Toolbox.Manifest.apps | Where-Object { $_.id -eq $id })[0] })
+}
+
+Check 'run: what a failed uninstall still needs is kept, the rest goes' {
+    $Toolbox = New-UninstallSandbox
+    . $UninstallMocks
+    foreach ($mode in 'false', 'throw') {
+        $fail.top = $mode
+        $r = Invoke-Uninstall 'top', 'mid', 'base', 'other'
+        Assert-Text "$calls" 'top other'
+        Assert-Text (Get-StepsText $r.Steps) 'uninstall:top=failed uninstall:mid=skipped[needed] uninstall:base=skipped[needed] uninstall:other=ok'
+        $op = Get-Newest
+        # The history and the live steps name the app that failed, also two steps away.
+        Assert-Text (@($op.actions[1, 2] | ForEach-Object { "$($_.status) $($_.reason) $($_.neededBy.id) $($_.neededBy.name)" }) -join '; ') 'skipped needed top TOP; skipped needed top TOP'
+        Assert-Text "$($r.Steps[1].NeededBy.id) $($r.Steps[2].NeededBy.name)" 'top TOP'
+        if ($r.Failed -ne 1 -or $r.Log -notmatch 'MID was kept: TOP could not be uninstalled and still needs it' -or $r.Log -notmatch 'warn\|\S+ BASE was kept') { throw $r.Log }
+        foreach ($sum in (Get-RunSummary -Operation $op), (Get-RunSummary -Steps $r.Steps)) {
+            Assert-Text "$($sum.State) $($sum.Ok) $($sum.Failed) $($sum.Skipped) $($sum.RetryCount)" 'warnings 1 1 2 3'
+        }
+    }
+    # The app in between is not in the plan.
+    $r = Invoke-Uninstall 'top', 'base'
+    Assert-Text "$(Get-StepsText $r.Steps) / $calls" 'uninstall:top=failed uninstall:base=skipped[needed] / top'
+    # The one in the middle fails: what is above it has gone, what is below stays.
+    $fail.top = $null; $fail.mid = 'false'
+    $r = Invoke-Uninstall 'top', 'mid', 'base'
+    Assert-Text "$(Get-StepsText $r.Steps) / $($r.Steps[2].NeededBy.id)" 'uninstall:top=ok uninstall:mid=failed uninstall:base=skipped[needed] / mid'
+    $true
+}
+
+Check 'run: a failed uninstall keeps nothing for an app that is certainly gone' {
+    $Toolbox = New-UninstallSandbox
+    . $UninstallMocks
+    $fail.top = 'gone'
+    $r = Invoke-Uninstall 'top', 'mid', 'base'
+    Assert-Text "$(Get-StepsText $r.Steps) / $calls" 'uninstall:top=failed uninstall:mid=ok uninstall:base=ok / top mid base'
+    if ($r.Log -match 'TOP is installed and needs') { throw $r.Log }
+    # One look before, one after the failure, one at the end.
+    Assert-Text "$($looks.n)" '3'
+    # Nothing later depends on it: no extra look.
+    $looks.n = 0; $fail.top = 'false'
+    [void](Invoke-Uninstall 'top', 'other')
+    Assert-Text "$($looks.n) $calls" '2 top other'
+    # It cannot be told whether it is still there: keep what it needs.
+    $fail.top = 'false'
+    function Get-DetectedState { param($Apps) , @($Apps | ForEach-Object { if ($calls.Count) { $null } else { $true } }) }
+    $r = Invoke-Uninstall 'top', 'mid'
+    Assert-Text "$(Get-StepsText $r.Steps) / $calls" 'uninstall:top=failed uninstall:mid=skipped[needed] / top'
+    $true
+}
+
+Check 'run: a retry takes what was kept along, users first' {
+    $Toolbox = New-UninstallSandbox
+    . $UninstallMocks
+    $fail.top = 'false'
+    [void](Invoke-Uninstall 'top', 'mid', 'base', 'other')
+    $first = Get-Newest
+    Assert-Text (@(Get-RetryActions $first | ForEach-Object { $_.item.id }) -join ' ') 'top mid base'
+    $fail.top = $null; $calls.Clear()
+    $r = Invoke-Worker -Retry $first.id
+    Assert-Text "$(Get-StepsText $r.Steps) / $calls" 'uninstall:top=ok uninstall:mid=ok uninstall:base=ok / top mid base'
+    $true
+}
+
+Check 'run: a restore keeps what is still needed, and can take it out later' {
+    $Toolbox = New-UninstallSandbox
+    . $UninstallMocks
+    foreach ($app in $Toolbox.Manifest.apps) { $world[$app.id] = $false }
+    $base, $mid, $top = $Toolbox.Manifest.apps[0..2]
+    [void](Invoke-Worker @((Step-Of 'install' $base), (Step-Of 'install' $mid), (Step-Of 'install' $top)))
+    $run = Get-Newest
+    $fail.top = 'false'
+    $r = Invoke-Worker -Restore $run.id -Apps
+    Assert-Text "$(Get-StepsText $r.Steps) / $calls" 'uninstall:top=failed uninstall:mid=skipped[needed] uninstall:base=skipped[needed] / top'
+    $source = Read-Operation $run.id
+    Assert-Text (@($source.actions | ForEach-Object { [bool]$_.restored }) -join ' ') 'False False False'
+    Assert-Text "$((Get-Newest).actions[1].neededBy.id) $(@(Get-RetryActions (Get-Newest)).Count)" 'top 0'
+    $fail.top = $null; $calls.Clear()
+    $r = Invoke-Worker -Restore $run.id -Apps
+    Assert-Text "$calls" 'top mid base'
+    @((Read-Operation $run.id).actions | Where-Object { $_.restored }).Count -eq 3
+}
+
 Check 'run: the build refuses a fix that is not a script' {
     if (@($Toolbox.Manifest.apps | Where-Object { $_.id -eq 'docker' })[0].fix -ne 'install-wsl') { throw 'docker has no fix' }
     $copy = Join-Path $testDir ('build-' + [guid]::NewGuid().ToString('N'))

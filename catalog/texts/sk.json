@@ -788,6 +788,7 @@
     "{0} úprav, všetky už vrátené."
   ],
   "{0} was not deleted: {1}": "Nepodarilo sa zmazať {0}: {1}",
+  "{0} was not uninstalled and still needs it": "{0} sa nepodarilo odinštalovať a stále to potrebuje",
   "{0}, added automatically": "{0}, pridá sa automaticky",
   "{0}, sorted ascending": "{0}, zoradené vzostupne",
   "{0}, sorted descending": "{0}, zoradené zostupne",
