@@ -588,6 +588,7 @@
   "The last run failed in part": "V poslednom behu niečo zlyhalo",
   "The last run was interrupted": "Posledný beh sa prerušil",
   "The latest is from {0}": "Posledný: {0}",
+  "The list of Store apps could not be read": "Zoznam aplikácií zo Store sa nepodarilo načítať",
   "The log may say which ones. Update those one by one.": "Ktoré to boli, možno zistíš z výpisu. Aktualizuj ich po jednej.",
   "The message and the log may say more. Try again, and restart the PC if it repeats.": "Viac možno prezradí správa a výpis. Skús to znova, a ak sa to opakuje, reštartuj počítač.",
   "The older backup of this tweak does not cover all of its settings.": "Staršia záloha tejto úpravy neobsahuje všetky jej nastavenia.",
@@ -630,6 +631,7 @@
   "today {0}": "dnes {0}",
   "Toolbox cannot repeat it. It may have a new name in the catalog.": "Toolbox to nevie zopakovať. V katalógu to možno nájdeš pod novým názvom.",
   "Toolbox closes when this task ends.": "Toolbox sa zavrie, keď sa táto úloha dokončí.",
+  "Toolbox does not check updates of this app": "Toolbox pri tejto aplikácii aktualizácie nezisťuje",
   "Toolbox does not know why this failed.": "Toolbox nevie, prečo to zlyhalo.",
   "Toolbox does not restart the PC by itself": "Toolbox počítač sám nereštartuje",
   "Toolbox does not run as administrator": "Toolbox nebeží ako administrátor",
@@ -749,6 +751,7 @@
   ],
   "{0} free": "{0} voľných",
   "{0} GB free on drive {1}": "Na disku {1} je voľných {0} GB",
+  "{0} in the catalog": "{0} v katalógu",
   "{0} in the catalog, {1}": "{0} v katalógu, {1}",
   "{0} is in the catalog|{0} are in the catalog": [
     "{0} je v katalógu",
@@ -767,6 +770,7 @@
   "{0} of {1} done": "{0} z {1} hotových",
   "{0} of {1} missing": "Chýba: {0} z {1}",
   "{0} of {1} on": "Zapnuté {0} z {1}",
+  "{0} of {1} unknown": "Nezistené: {0} z {1}",
   "{0} retry|{0} retries": [
     "{0} opakovanie",
     "{0} opakovania",
@@ -788,6 +792,7 @@
     "{0} úprav, všetky už vrátené."
   ],
   "{0} was not deleted: {1}": "Nepodarilo sa zmazať {0}: {1}",
+  "{0} was not uninstalled and still needs it": "{0} sa nepodarilo odinštalovať a stále to potrebuje",
   "{0}, added automatically": "{0}, pridá sa automaticky",
   "{0}, sorted ascending": "{0}, zoradené vzostupne",
   "{0}, sorted descending": "{0}, zoradené zostupne",

@@ -29,6 +29,12 @@ function Test-PlanAppPresent {
     [bool]$App['installed'] -or [bool]$App['update']
 }
 
+function Test-InstalledUnknown {
+    # Looked for, and it could not be told. Before the first scan there is no key.
+    param([hashtable] $App)
+    $App.ContainsKey('installed') -and $null -eq $App['installed'] -and -not $App['update']
+}
+
 function Add-PlanNeeds {
     # Appends to $List what the installs in $From need and neither the PC nor the plan has.
     param([Collections.ArrayList] $List, [object[]] $From, [object[]] $Apps)
@@ -218,7 +224,7 @@ function Sync-PlanWithPc {
         if ($app -and $app.ContainsKey('installed')) {
             $done = switch ($step.Kind) {
                 'install'   { -not $step.Reinstall -and (Test-PlanAppPresent $app) }
-                'uninstall' { -not (Test-PlanAppPresent $app) }
+                'uninstall' { -not (Test-PlanAppPresent $app) -and -not (Test-InstalledUnknown $app) }
                 'update'    { $Updates -and -not $app['update'] }
             }
         }

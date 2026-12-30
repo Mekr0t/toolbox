@@ -66,7 +66,7 @@ if ($existing.Count -eq 3 -and $SetGitHubSecret) {
     return
 }
 if ($existing.Count) {
-    throw "Refusing to overwrite $($existing -join ', '). To rotate the key, move these away first (see README)."
+    throw "Refusing to overwrite $($existing -join ', '). To rotate the key, move these away first (see docs/releases.md)."
 }
 
 $launcher = [IO.File]::ReadAllText($LauncherPath)

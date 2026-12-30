@@ -921,3 +921,220 @@ Check 'window-lists: where an icon comes from, and the logo of a Store package' 
     $Ui = @{}
     -not (Get-LocalIconImage "appx:$package") -and -not (Get-LocalIconImage 'appx:\\localhost\share')
 }
+
+# --- what is not known is not claimed -----------------------------------------
+
+function Get-StateTexts { @($Rows['apps'] | ForEach-Object { '{0}:{1}' -f $_.Id, $_.State.Text }) -join ';' }
+
+function Get-StateTip { param([string] $Id) [string](Get-ListRow $Id).State.Parent.ToolTip }
+
+$QueryMocks = {
+    # winget upgrade, answering with $winget.text or failing with $winget.error.
+    $winget = @{ text = ''; error = '' }
+    function Start-UpdateQuery {
+        $shell = [powershell]::Create().AddScript('')
+        @{ State = @{ Stop = $false; Process = $null; Text = $winget.text; Error = $winget.error }; Shell = $shell; Handle = $shell.BeginInvoke() }
+    }
+    function Start-VersionQuery { }
+    function Invoke-UpdateCheck {
+        $Ui.QueryDue = $true
+        Step-UpdateQuery
+        Wait-For { $Ui.Query.Handle.IsCompleted }
+        Step-UpdateQuery
+    }
+}
+
+Check 'window-lists: up to date is said only for what a successful check covered' {
+    $Toolbox = New-ListSandbox
+    $Toolbox.Manifest.apps += @{ id = 'foxtrot'; name = 'Foxtrot'; category = 'Utilities'; installed = $true; install = @(@{ type = 'choco'; id = 'foxtrot' }) }
+    . $QueryMocks
+    $window = New-TestWindow
+    $none = 'Toolbox does not check updates of this app'
+    $case = {
+        param($Alpha, $Beta, $Reason)
+        $got = '{0}|{1}|{2}' -f (Get-ListRow 'alpha').State.Text, (Get-ListRow 'beta').State.Text, (Get-StateTip 'alpha')
+        $want = '{0}|{1}|{0}' -f $Alpha, $Beta
+        if ($Reason) { $want += "`n$Reason" }
+        if ($got -cne $want) { throw "got '$got', wanted '$want'" }
+        if ((Get-ListRow 'foxtrot').State.Text -ne 'Installed' -or (Get-StateTip 'foxtrot') -cne "Installed`n$none") { throw 'no winget id' }
+        Open-Detail 'alpha'
+        if ($Reason -and (Get-DetailText) -notlike "*State|$Alpha`n$Reason*") { throw "panel: $(Get-DetailText)" }
+        if (-not $Reason -and (Get-DetailText) -like '*State|*') { throw "panel: $(Get-DetailText)" }
+        Close-Detail
+    }
+    # Before the first check.
+    & $case 'Installed' 'Installed' 'Looking for updates'
+    if ((Get-ListRow 'alpha').State.Foreground.Color -eq $Ui.Window.FindResource('Ok').Color) { throw 'green' }
+    $winget.error = 'winget failed'
+    Invoke-UpdateCheck
+    & $case 'Installed' 'Installed' 'Updates could not be checked'
+    if ((Get-StateTexts) -match 'Up to date') { throw (Get-StateTexts) }
+    Open-Search
+    $Ui.FindBox.Text = 'alpha'
+    if (@($Ui.FindLines | Where-Object { $_.Key -eq 'apps:alpha' })[0].Note -ne 'Installed') { throw 'search' }
+    Close-Search
+    $winget.error = ''
+    $winget.text = 'Beta  Test.beta  1.10  2.0  winget'
+    Invoke-UpdateCheck
+    & $case 'Up to date' 'New version' ''
+    # A later failure keeps what was found.
+    $winget.error = 'winget failed'
+    Invoke-UpdateCheck
+    & $case 'Installed' 'New version' 'Updates could not be checked'
+    $winget.error = ''
+    Invoke-UpdateCheck
+    & $case 'Up to date' 'New version' ''
+    # A run touched it: not up to date until it is asked about again.
+    Clear-UpdateMarkers @($Toolbox.Manifest.apps | Where-Object { $_.id -eq 'alpha' })
+    & $case 'Installed' 'New version' 'Looking for updates'
+    # An app that was not there at the check was not covered by it.
+    $gamma = @($Toolbox.Manifest.apps | Where-Object { $_.id -eq 'gamma' })[0]
+    Invoke-UpdateCheck
+    $gamma.installed = $true
+    Update-AppList
+    if ((Get-ListRow 'gamma').State.Text -ne 'Installed') { throw "new: $((Get-ListRow 'gamma').State.Text)" }
+    Set-NetworkState $false
+    Clear-UpdateMarkers @($Toolbox.Manifest.apps)
+    & $case 'Installed' 'Installed' 'Updates are checked once you are online'
+    $true
+}
+
+Check 'window-lists: Store apps that could not be read are unknown, not absent' {
+    $Toolbox = New-ShownWindow
+    . $QueryMocks
+    $store = @{ fail = $true; calls = 0 }
+    function Get-AppxPackage { $store.calls++; if ($store.fail) { throw 'the service is not running' } }
+    function Get-InstalledIndex { , @() }
+    $window = New-TestWindow
+    $line = ''
+    while ($Sync.LogQueue.TryDequeue([ref]$line)) { }
+    $preinstalled = @($Toolbox.Manifest.apps | Where-Object { Test-Debloat $_ })
+    if ($preinstalled.Count -ne 9) { throw "$($preinstalled.Count) preinstalled" }
+    [void](Sync-InstalledMarkers)
+    if ($store.calls -ne 1) { throw "asked $($store.calls) times" }
+    if (@($Sync.LogQueue.ToArray() -match '^warn\|.*list of Store apps could not be read').Count -ne 1) { throw 'log' }
+    $terminal = @($Toolbox.Manifest.apps | Where-Object { $_.id -eq 'windows-terminal' })[0]
+    foreach ($app in @($preinstalled) + $terminal) {
+        if ($null -ne $app.installed -or -not (Test-InstalledUnknown $app)) { throw "$($app.id) is $($app.installed)" }
+        if ((Get-ListRow $app.id).State.Text -ne 'Unknown' -or (Get-StateTip $app.id) -cne "Unknown`nThe list of Store apps could not be read") {
+            throw "$($app.id): $(Get-StateTip $app.id)"
+        }
+    }
+    $bing = $preinstalled[0]
+    if ((Get-AppActions $bing) -ne 'uninstall' -or (Get-RowAction (Get-ListRow $bing.id)) -ne 'uninstall' -or
+        (Get-AppActions $terminal) -ne 'install' -or (Get-RowAction (Get-ListRow $terminal.id)) -ne 'install') { throw 'actions' }
+    Open-Detail $bing.id
+    if ((Get-DetailText) -notlike "*State|Unknown`nThe list of Store apps could not be read*") { throw (Get-DetailText) }
+    Close-Detail
+    foreach ($chip in 'ChipInstalled', 'ChipMissing') {
+        $Ui[$chip].IsChecked = $true
+        if ((Get-ListRow $terminal.id).Root.Visibility -eq 'Visible') { throw "$chip lists an unknown one" }
+    }
+    $Ui.ChipPreinstalled.IsChecked = $true
+    if (@($preinstalled | Where-Object { (Get-ListRow $_.id).Root.Visibility -eq 'Visible' }).Count -ne 9) { throw 'preinstalled filter' }
+    $Ui.ChipAll.IsChecked = $true
+    if ($Ui.PageSub.Text -match 'installed') { throw "header: $($Ui.PageSub.Text)" }
+    # A removal stays planned, and an export does not call them installed.
+    $plan = @(@{ Kind = 'uninstall'; Item = $bing }, @{ Kind = 'uninstall'; Item = $terminal })
+    if ((Sync-PlanWithPc -Plan $plan -Apps $Toolbox.Manifest.apps).Dropped.Count) { throw 'a removal was dropped' }
+    if (@(Get-ExportableApps $Toolbox.Manifest.apps) -contains $terminal.id -or
+        (@(Get-UnexportableApps $Toolbox.Manifest.apps) -join ' ') -ne $terminal.id) { throw 'export' }
+    $preset = @{ Apps = @($terminal.id); Tweaks = @(); Scripts = @(); Unknown = @() }
+    $status = Get-PresetStatus $preset
+    if ($status.Known -or (Get-PresetStatusText $preset $status) -ne '1 of 1 unknown') { throw "preset: $(Get-PresetStatusText $preset $status)" }
+    $action = @{ kind = 'uninstall'; item = $terminal; status = 'ok'; installedBefore = $true; installedAfter = $false }
+    if ((Get-AppPreviewState $action (Get-PlanAppIndex $Toolbox.Manifest.apps)) -ne 'unknown') { throw 'history preview' }
+    if ((Get-RecordKey @{ Apps = @($terminal.id) } (Get-PlanAppIndex $Toolbox.Manifest.apps) 0) -ne "looked|$($terminal.id)=?") { throw 'history key' }
+
+    Set-WindowLanguage 'sk'
+    $unknown = 'Nezisten' + [char]0x00E9
+    foreach ($app in $preinstalled) { if ((Get-ListRow $app.id).State.Text -cne $unknown) { throw "sk: $((Get-ListRow $app.id).State.Text)" } }
+    if ((Get-StateTip $bing.id) -notmatch 'Store sa nepodarilo') { throw "sk: $(Get-StateTip $bing.id)" }
+    Set-WindowLanguage 'en'
+
+    # The next scan that works says what is there.
+    $store.fail = $false
+    [void](Sync-InstalledMarkers)
+    foreach ($app in $preinstalled) { if ((Get-ListRow $app.id).State.Text -ne 'Not on this PC') { throw "$($app.id): $((Get-ListRow $app.id).State.Text)" } }
+    (Get-ListRow $terminal.id).State.Text -eq 'Not installed' -and $Ui.PageSub.Text -match 'installed'
+}
+
+Check 'window-lists: an app a scan finds after the update check is asked about' {
+    $Toolbox = New-ListSandbox
+    . $QueryMocks
+    $there = @{ names = @('Alpha', 'Beta') }
+    function Get-InstalledIndex { , @($there.names | ForEach-Object { [pscustomobject]@{ Name = $_; Version = '1'; Icon = '' } }) }
+    $window = New-TestWindow
+    [void](Sync-InstalledMarkers)
+    if ($Ui.QueryDue) { throw 'due before any check' }
+    Invoke-UpdateCheck
+    [void](Sync-InstalledMarkers)
+    if ($Ui.QueryDue) { throw 'asked again for nothing' }
+    $there.names += 'Gamma'
+    [void](Sync-InstalledMarkers)
+    if (-not $Ui.QueryDue -or (Get-StateTip 'gamma') -cne "Installed`nLooking for updates") { throw "not asked: $(Get-StateTip 'gamma')" }
+    Invoke-UpdateCheck
+    [void](Sync-InstalledMarkers)
+    (Get-ListRow 'gamma').State.Text -eq 'Up to date' -and -not $Ui.QueryDue
+}
+
+Check 'window-lists: before the first scan nothing is said to be absent' {
+    $Toolbox = New-ListSandbox
+    foreach ($app in $Toolbox.Manifest.apps) { $app.Remove('installed'); $app.Remove('installedVersion') }
+    $window = New-TestWindow
+    Assert-Text (Get-StateTexts) 'alpha:Checking;beta:Checking;delta:Checking;echo:Checking;gamma:Checking'
+    if (@($Rows['apps'] | Where-Object { Get-RowAction $_ }).Count) { throw 'an action is offered' }
+    $true
+}
+
+Check 'window-lists: without the Store list, what is found another way is installed, and the listing marks the rest' {
+    $Toolbox = New-ListSandbox
+    $store = @{ calls = 0 }
+    function Get-AppxPackage { $store.calls++; throw 'no' }
+    function Get-InstalledIndex { , @([pscustomobject]@{ Name = 'Listed'; Version = '3'; Icon = '' }) }
+    $apps = @(@{ id = 'a'; name = 'Listed'; detect = @{ appx = 'A' } }, @{ id = 'b'; name = 'Some'; detect = @{ appx = 'B'; command = 'powershell' } },
+              @{ id = 'c'; name = 'Gone'; detect = @{ appx = 'C' } }, @{ id = 'd'; name = 'Plain' })
+    $got = Get-DetectedState -Apps $apps
+    if (($got | ForEach-Object { "[$_]" }) -join '' -ne '[True][True][][False]' -or $store.calls -ne 1) { throw "$got after $($store.calls) calls" }
+    $catalog = $Toolbox.Manifest
+    $catalog.apps = $apps
+    function Get-ToolboxManifest { $catalog }
+    $said = (Show-ToolboxCatalog 6>&1 | Out-String)
+    if ($said -notmatch '\? c +Gone' -or $said -notmatch '\* a +Listed' -or $said -notmatch '\? = not known') { throw $said }
+    function Get-AppxPackage { }
+    $said = (Show-ToolboxCatalog 6>&1 | Out-String)
+    $said -notmatch '\?'
+}
+
+Check 'window-lists: the states Installed and Unknown fit every layout' {
+    $Toolbox = New-ShownWindow
+    function Get-AppxPackage { throw 'no' }
+    function Get-InstalledIndex { , @() }
+    function Start-VersionQuery { }
+    $window = New-TestWindow
+    [void](Sync-InstalledMarkers)
+    foreach ($app in $Toolbox.Manifest.apps) { if ($app.id -in '7zip', 'git') { $app.installed = $true; $app.installedVersion = '143.0.7499.170' } }
+    Update-AppList
+    $bad = @()
+    foreach ($language in 'en', 'sk') {
+        Set-WindowLanguage $language
+        foreach ($case in @(@(960, ''), @(960, 'git'), @(1100, 'git'), @(1280, ''))) {
+            Close-Detail
+            Update-Navigation -Width $case[0]
+            if ($case[1]) { Open-Detail $case[1] }
+            foreach ($chip in 'ChipAll', 'ChipPreinstalled') {
+                $Ui[$chip].IsChecked = $true
+                Show-Page 'apps'
+                Save-WindowImage $window $case[0] 640 (Join-Path $Toolbox.DataDir 'states.png')
+                foreach ($problem in Find-LayoutProblems $window) { $bad += "$language $($case -join ' ') ${chip}: $problem" }
+                foreach ($row in $Rows['apps']) {
+                    if ($row.Root.Visibility -ne 'Visible' -or $row.State.Visibility -ne 'Visible') { continue }
+                    if ($row.State.ActualHeight -gt $row.State.FontSize * 1.33 * 1.5) { $bad += "$language $($case -join ' '): $($row.Id) state wraps" }
+                }
+            }
+        }
+    }
+    Set-WindowLanguage 'en'
+    if ($bad) { throw (($bad | Select-Object -First 8) -join '; ') }
+    $true
+}

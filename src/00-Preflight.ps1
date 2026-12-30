@@ -382,7 +382,7 @@ function Protect-ToolboxData {
         }
         Set-FolderAcl $dir (New-ToolboxAcl)
     }
-    # The README tells people to start the script in it by hand: one that was
+    # docs/using.md tells people to start the script in it by hand: one that was
     # there before the lockdown is put aside right away, see 32-Offline.
     $copy = Join-Path $Toolbox.DataDir 'offline'
     if ([IO.Directory]::Exists($copy)) {

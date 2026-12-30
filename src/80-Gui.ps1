@@ -58,6 +58,9 @@ function Sync-InstalledMarkers {
         the window is up (so startup stays instant) and again after every plan,
         because installing something is exactly what makes the markers stale. #>
     $summary = Update-InstalledState
+    # Installed since the last update check, which could not see it.
+    if ($Ui.UpdatesKnown -and -not $Ui.UpdateFailed -and @($Rows['apps'] | ForEach-Object { $_.Cb.Tag } | Where-Object {
+            $_['installed'] -and -not $_['update'] -and -not $_['updateChecked'] -and (Get-AppWingetId $_) }).Count) { $Ui.QueryDue = $true }
     Set-RowIcons -Changed
     Reset-FailedIcons
     Update-AppList
@@ -75,6 +78,8 @@ function Set-AvailableUpdates {
         $app = $row.Cb.Tag
         $id = Get-AppWingetId $app
         if ($id -and $Found[$id]) { $app['update'] = $Found[$id] } else { $app.Remove('update') }
+        # "Up to date" only for what winget could see: not an app that was absent.
+        if ($id -and $false -ne $app['installed']) { $app['updateChecked'] = $true } else { $app.Remove('updateChecked') }
     }
     Update-AppList
 }
@@ -89,7 +94,13 @@ function Step-UpdateQuery {
         $Ui.Query.Shell.Dispose()
         $Ui.Query = $null
         $Ui.UpdateFailed = [bool]$state.Error
-        if ($state.Error) { Add-LogLine 'dim' "Update check failed: $($state.Error)"; Update-EmptyTexts; return }
+        if ($state.Error) {
+            Add-LogLine 'dim' "Update check failed: $($state.Error)"
+            # What was found stays; nothing else counts as checked any more.
+            foreach ($row in $Rows['apps']) { $row.Cb.Tag.Remove('updateChecked') }
+            Update-AppList
+            return
+        }
         $ids = @($Rows['apps'] | ForEach-Object { Get-AppWingetId $_.Cb.Tag } | Where-Object { $_ })
         $found = ConvertFrom-WingetUpgrade -Text $state.Text -Ids $ids
         Set-AvailableUpdates $found
@@ -100,7 +111,7 @@ function Step-UpdateQuery {
     if ($Ui.QueryDue -and -not $Ui.Running -and -not $Sync.StoppedQueries -and (Test-Online)) {
         $Ui.QueryDue = $false
         $Ui.Query = Start-UpdateQuery
-        Update-EmptyTexts
+        Update-AppList
     }
 }
 
@@ -155,7 +166,7 @@ function Clear-UpdateMarkers {
     $Ui.QueryDue = $true
     $ids = @($Apps | ForEach-Object { $_.id })
     foreach ($row in $Rows['apps']) {
-        if ($ids -contains $row.Id) { $row.Cb.Tag.Remove('update') }
+        if ($ids -contains $row.Id) { $row.Cb.Tag.Remove('update'); $row.Cb.Tag.Remove('updateChecked') }
     }
     Update-AppList
 }
@@ -175,6 +186,8 @@ function Get-ExportSelection {
     if (-not ($list.apps.Count + $list.tweaks.Count + $list.scripts.Count)) {
         $list.apps = @(Get-ExportableApps $Toolbox.Manifest.apps)
         $list.FromInstalled = $true
+        $unsure = @(Get-UnexportableApps $Toolbox.Manifest.apps)
+        if ($unsure) { Add-LogLine 'warn' "Left out of the export, it is not known whether they are installed: $($unsure -join ', ')" }
     }
     $list
 }

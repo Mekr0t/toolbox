@@ -108,13 +108,17 @@ function Get-OverviewFacts {
     <#  The numbers, $null while one is not known, and how far each part of the
         reading is: 'done', 'wait' or 'failed'. Beside a run nothing is read, so
         what was known before it counts. #>
-    $facts = @{ Installed = $null; Updates = $null; Tweaks = $null; Backups = $null; Fresh = $false
+    $facts = @{ Installed = $null; Updates = $null; Tweaks = $null; Backups = $null; Fresh = $false; StoreUnread = $false
                 Records = @(Get-ShownRecords); State = @{ apps = 'wait'; tweaks = 'wait'; updates = 'wait'; records = 'wait' } }
     $state = $facts.State
     $apps = @($Toolbox.Manifest.apps | Where-Object { $_ })
     if (-not @($apps | Where-Object { -not $_.ContainsKey('installed') }).Count) {
         $state.apps = 'done'
-        $facts.Installed = @($apps | Where-Object { $_['installed'] -and -not (Test-Debloat $_) }).Count
+        $unknown = @($apps | Where-Object { Test-InstalledUnknown $_ })
+        $facts.StoreUnread = [bool]$unknown.Count
+        if (-not @($unknown | Where-Object { -not (Test-Debloat $_) }).Count) {
+            $facts.Installed = @($apps | Where-Object { $_['installed'] -and -not (Test-Debloat $_) }).Count
+        }
     }
 
     $tweaks = @($Toolbox.Manifest.tweaks | Where-Object { $_ } | ForEach-Object { Get-TweakStateName ([string]$_['id']) })
@@ -136,7 +140,7 @@ function Get-OverviewFacts {
         if ($Ui.Points.Error -in '', 'off' -and -not $Ui.FilesError) { $facts.Backups = $count }
     }
     $facts.PointsFailed = [bool]($Ui.Points -and $Ui.Points.Error -notin '', 'off')
-    $facts.Fresh = $state.records -eq 'done' -and -not $Ui.RecordTotal -and $state.apps -eq 'done' -and $facts.Installed -lt $FreshApps -and
+    $facts.Fresh = $state.records -eq 'done' -and -not $Ui.RecordTotal -and $null -ne $facts.Installed -and $facts.Installed -lt $FreshApps -and
         @($Toolbox.Manifest.presets | Where-Object { $_ }).Count -gt 0
     $facts
 }
@@ -254,18 +258,21 @@ function Update-OverviewLoads {
     $waits = $state.apps, $state.tweaks, $state.updates
     $offline = $state.updates -eq 'wait' -and -not (Test-Online)   # the banner says that, nothing to wait for
     $texts = @{
-        apps    = if ($state.apps -eq 'done') { Get-PluralText $Facts.Installed 'installed app' 'installed apps' } else { Get-Text 'Looking for installed apps' }
+        apps    = if ($Facts.StoreUnread) { Get-Text 'The list of Store apps could not be read' }
+                  elseif ($state.apps -eq 'done') { Get-PluralText $Facts.Installed 'installed app' 'installed apps' }
+                  else { Get-Text 'Looking for installed apps' }
         tweaks  = switch ($state.tweaks) { 'done' { Get-Text 'System tweaks' } 'failed' { Get-Text 'The state of tweaks could not be read' } default { Get-Text 'Checking tweaks' } }
         updates = switch ($state.updates) { 'done' { Get-Text 'Updates' } 'failed' { Get-Text 'Updates could not be checked' } default { Get-Text 'Looking for updates' } }
     }
     $rows = @(
         if ($Ui.Running) {
             @{ Icon = 'play'; Colour = 'Acc'; Text = Get-Text 'A run is in progress.'; Fg = 'Fg'; Tag = 'page|run'; Link = Get-Text 'Show progress' }
-        } elseif ($waits -contains 'failed' -or $Facts.PointsFailed -or $state.apps -eq 'wait' -or $state.tweaks -eq 'wait' -or ($state.updates -eq 'wait' -and -not $offline)) {
+        } elseif ($waits -contains 'failed' -or $Facts.StoreUnread -or $Facts.PointsFailed -or $state.apps -eq 'wait' -or $state.tweaks -eq 'wait' -or ($state.updates -eq 'wait' -and -not $offline)) {
             @{ Icon = 'checkmark-circle'; Colour = 'Ok'; Text = Get-Text 'Catalog'; Fg = 'Muted' }
             foreach ($part in 'apps', 'tweaks', 'updates') {
                 if ($part -eq 'updates' -and $offline) { continue }
-                $look = switch ($state[$part]) { 'done' { 'checkmark-circle', 'Ok', 'Muted' } 'failed' { 'warning', 'Amber', 'Fg' } default { 'spinner', 'Acc', 'Fg' } }
+                $how = if ($part -eq 'apps' -and $Facts.StoreUnread) { 'failed' } else { $state[$part] }
+                $look = switch ($how) { 'done' { 'checkmark-circle', 'Ok', 'Muted' } 'failed' { 'warning', 'Amber', 'Fg' } default { 'spinner', 'Acc', 'Fg' } }
                 @{ Icon = $look[0]; Colour = $look[1]; Text = $texts[$part]; Fg = $look[2] }
             }
             if ($Facts.PointsFailed) { @{ Icon = 'warning'; Colour = 'Amber'; Text = Get-Text 'Restore points could not be read'; Fg = 'Fg' } }
@@ -361,7 +368,7 @@ function Update-OverviewAttention {
             ($state.updates -eq 'wait' -and (Test-Online))
         $rows = @(if ($waits -and -not $Ui.Running) { @{ Icon = 'spinner'; Colour = 'Acc'; Title = Get-Text 'Checking' } }
                   # Not everything could be looked at.
-                  elseif ($waits -or $state.updates -ne 'done' -or $state.tweaks -ne 'done' -or $Ui.Points.Error -or
+                  elseif ($waits -or $Facts.StoreUnread -or $state.updates -ne 'done' -or $state.tweaks -ne 'done' -or $Ui.Points.Error -or
                           -not @($Ui.Pc.Drives | Where-Object { $_ -and $_.Name -eq $env:SystemDrive }) -or $Facts.Records[0].Op.unreadable) { @{ Icon = 'info'; Colour = 'Muted'; Title = Get-Text 'Nothing else to report' } }
                   else { @{ Icon = 'checkmark-circle'; Colour = 'Ok'; Title = Get-Text 'Everything is fine' } })
     }

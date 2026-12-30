@@ -460,3 +460,12 @@ Check 'plan: installers may not close programs during a run, and only then' {
     Assert-Text (Invoke-Worker $app).Guard ''
     $true
 }
+
+Check 'plan: a scan that could not tell keeps a removal' {
+    $c = New-PlanCatalog
+    $c.a.installed = $null
+    $r = Sync-PlanWithPc -Plan @((Step-Of 'uninstall' $c.a), (Step-Of 'uninstall' $c.b)) -Apps @($c.a, $c.b)
+    Assert-Text (Get-PlanText $r.Plan) 'uninstall:a'
+    Assert-Text (Get-PlanText $r.Dropped) 'uninstall:b'
+    $true
+}

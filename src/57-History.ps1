@@ -576,7 +576,7 @@ function Get-AppPreviewState {
         if ($null -ne $Action.installedBefore -and $Action.installedBefore -eq $Action.installedAfter) { return 'nothing' }
         return 'unknown'
     }
-    if (-not $app -or -not $app.ContainsKey('installed')) { return 'unknown' }
+    if (-not $app -or -not $app.ContainsKey('installed') -or (Test-InstalledUnknown $app)) { return 'unknown' }
     if ((Test-PlanAppPresent $app) -ne ($Action.kind -eq 'install')) { return 'same' }
     if ($Action.kind -eq 'uninstall' -and (Test-StoreOnlyApp $app)) { return 'never' }
     'restorable'
@@ -664,10 +664,11 @@ function Get-AppReversalSteps {
 # --- retry -------------------------------------------------------------------
 
 function Test-ActionRetryable {
-    # Failed, or never reached. A step skipped on purpose carries a reason.
+    # Failed, or never reached. A step skipped on purpose carries a reason, but one
+    # kept for an app that could not be uninstalled goes again with that app.
     param([hashtable] $Action)
     if ($Action.status -in 'failed', 'pending', 'running') { return $true }
-    $Action.status -eq 'skipped' -and -not $Action.reason
+    $Action.status -eq 'skipped' -and (-not $Action.reason -or $Action.reason -eq 'needed')
 }
 
 function Get-RetryActions {

@@ -1,6 +1,6 @@
 <#
     Publishes a signed release from this PC over SSH. GitHub (tag -> approve)
-    does the same; see README.
+    does the same; see docs/releases.md.
 
         .\deploy.ps1                   # build, sign, publish, check the live site
         .\deploy.ps1 -List
