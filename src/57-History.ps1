@@ -664,10 +664,11 @@ function Get-AppReversalSteps {
 # --- retry -------------------------------------------------------------------
 
 function Test-ActionRetryable {
-    # Failed, or never reached. A step skipped on purpose carries a reason.
+    # Failed, or never reached. A step skipped on purpose carries a reason, but one
+    # kept for an app that could not be uninstalled goes again with that app.
     param([hashtable] $Action)
     if ($Action.status -in 'failed', 'pending', 'running') { return $true }
-    $Action.status -eq 'skipped' -and -not $Action.reason
+    $Action.status -eq 'skipped' -and (-not $Action.reason -or $Action.reason -eq 'needed')
 }
 
 function Get-RetryActions {

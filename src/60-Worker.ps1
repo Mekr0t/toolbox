@@ -266,6 +266,7 @@ $WorkerBody = {
         $done = @{}        # app ids this run installed
         $gone = @{}        # app ids this run removed
         $broken = @{}      # app ids this run failed to install -> name
+        $kept = @{}        # app ids not to uninstall -> @{ id; name } of the app still needing it
         $restart = New-Object Collections.ArrayList
         $index = 0
         $failed = 0
@@ -309,6 +310,7 @@ $WorkerBody = {
             $StepAttempts = New-Object Collections.ArrayList   # see 61-Failures
             $problem = $null
             $success = $false
+            $failedBefore = $failed
             $Sync.Reboot = $false
             try {
                 if ($record) {
@@ -336,6 +338,10 @@ $WorkerBody = {
                     Write-Log $present 'ok'
                     $success = $true
                     if ($record) { $record.status = 'skipped'; $record.reason = 'installed' }
+                } elseif ($action.Kind -eq 'uninstall' -and $appId -and $kept.ContainsKey($appId)) {
+                    # Not a success: a restore must be able to take it out later.
+                    Write-Log "$label was kept: $($kept[$appId].name) could not be uninstalled and still needs it" 'warn'
+                    if ($record) { $record.status = 'skipped'; $record.reason = 'needed'; $record.neededBy = $kept[$appId] }
                 } else {
                     if ($action.Missing) { throw 'it is no longer in the catalog' }
                     if ($action.Kind -eq 'install' -and -not $source) {
@@ -390,6 +396,25 @@ $WorkerBody = {
                 if ($appId -and $action.Kind -eq 'install') { $broken[$appId] = $label }
                 Write-Log "$label : $($_.Exception.Message)" 'err'
             }
+            # An app that stays keeps what it needs, also through apps not in the plan.
+            if ($action.Kind -eq 'uninstall' -and $appId -and $failed -gt $failedBefore -and -not $Sync.Cancel) {
+                $needs = @(Get-RequiredIds -Id $appId -Apps $catalog)
+                $affected = @(for ($i = $index; $i -lt $total; $i++) {
+                    $next = @($Plan)[$i]
+                    if ($next.Kind -eq 'uninstall' -and $needs -contains [string]$next.Item.id -and -not $kept.ContainsKey([string]$next.Item.id)) { $next }
+                })
+                if ($affected.Count) {
+                    # A failed uninstaller may have removed it all the same.
+                    $now = @{}
+                    & $detect @($action.Item) $now @{}
+                    if ($now[$appId] -eq $false) { $gone[$appId] = $true }
+                    else {
+                        foreach ($need in $needs) {
+                            if (-not $kept.ContainsKey($need)) { $kept[$need] = @{ id = $appId; name = $label } }
+                        }
+                    }
+                }
+            }
             if ($Sync.Reboot) {
                 if ($restart -notcontains $label) { [void]$restart.Add($label) }
                 if ($record) { $record.reboot = $true }
@@ -402,7 +427,7 @@ $WorkerBody = {
             $failure = Get-FailureInfo $record
             if ($failure.Code) { Write-Log "  $(Get-FailureLine $failure)" 'err' }
             if ($live.Kind -eq 'point') { $record.seconds = $live.Seconds }
-            else { Complete-RunStep $live $record.status ([string]$record.reason) $record.seconds $failure }
+            else { Complete-RunStep $live $record.status ([string]$record.reason) $record.seconds $failure $record.neededBy }
             if ($detectPending -and $appSteps[-1] -eq ($index - 1)) {
                 & $detectAfter
                 $detectPending = $false

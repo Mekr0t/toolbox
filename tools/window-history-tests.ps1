@@ -183,6 +183,30 @@ Check 'window-history: a row opens its steps, with the cause of a failure, and h
     [bool]$Ui.HistoryRows[$op.id].Detail
 }
 
+Check 'window-history: a kept app says who still needs it, and old records still open' {
+    $Toolbox = New-ShownWindow
+    . $HistoryMocks
+    $failed = New-AppAction 'uninstall' 'git' 'failed' $true $true
+    $kept = New-AppAction 'uninstall' 'vlc' 'skipped' $true $true
+    $kept.reason = 'needed'; $kept.neededBy = @{ id = 'gone-app'; name = "Old$([char]0x202E)App" }
+    $old = New-AppAction 'uninstall' 'obs' 'skipped' $true $true
+    $op = New-FakeRun 'x' ([DateTime]'2026-12-20 19:05') '' @() @($failed, $kept, $old) 'failed'
+    $window = New-TestWindow
+    Show-LoadedPage 'history'
+    $row = $Ui.HistoryRows[$op.id]
+    $row.Toggle.IsChecked = $true
+    $text = @(Get-PanelTexts $row.Detail) -join "`n"
+    if (-not $text.Contains('skipped, Old App was not uninstalled and still needs it') -or $text -notmatch '(?m)^skipped$') { throw $text }
+    Set-WindowLanguage 'sk'
+    try {
+        Show-LoadedPage 'history'
+        $text = @(Get-PanelTexts $Ui.HistoryRows[$op.id].Detail) -join "`n"
+        $want = "presko$([char]0x10D)en$([char]0xE9), Old App sa nepodarilo odin$([char]0x161)talova$([char]0x165) a st$([char]0xE1)le to potrebuje"
+        if (-not $text.Contains($want)) { throw $text }
+    } finally { Set-WindowLanguage 'en' }
+    $true
+}
+
 Check 'window-history: only the newest 50 are read, older ones on request, and a deleted file goes' {
     $Toolbox = New-ShownWindow
     . $HistoryMocks

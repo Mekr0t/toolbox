@@ -391,6 +391,10 @@ function Invoke-ToolboxHeadless {
         return 2
     }
 
+    # Users before what they require, as the window has it, so that one that cannot
+    # be uninstalled still keeps it. Before printing: this is the order that runs.
+    if ($Toolbox.Action -eq 'uninstall') { $plan = @(Get-PlanOrder -Plan $plan -Apps $Toolbox.Manifest.apps) }
+
     $banner = 'Toolbox v{0} headless - {1} task(s){2}' -f
         $Toolbox.Version, $plan.Count, $(if ($Toolbox.DryRun) { '   [DRY RUN - nothing will change]' } else { '' })
     Write-Console 'step' $banner

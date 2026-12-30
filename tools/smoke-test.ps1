@@ -307,6 +307,24 @@ Check 'headless: uninstall reverses apps and tweaks' {
     $true
 }
 
+Check 'headless: uninstall runs users before what they require' {
+    # The requirement is given first, between two unrelated apps, and two tweaks.
+    $apps = 'vscode', 'winfsp', 'git', 'sshfs-win'
+    $tweaks = @($Toolbox.Manifest.tweaks | Select-Object -First 2 | ForEach-Object { $_.id })
+    [array]::Reverse($tweaks)
+    $r = Invoke-BuiltScript @{ TOOLBOX_APPS = ($apps -join ','); TOOLBOX_TWEAKS = ($tweaks -join ','); TOOLBOX_ACTION = 'uninstall' }
+    if ($r.ExitCode -ne 0) { throw "exit $($r.ExitCode): $($r.Output)" }
+    $name = { param($Kind, $Id) @($Toolbox.Manifest[$Kind] | Where-Object { $_.id -eq $Id })[0].name }
+    $want = @(foreach ($id in 'vscode', 'sshfs-win', 'winfsp', 'git') { "uninstall $(& $name 'apps' $id)" }) +
+            @(foreach ($id in $tweaks) { "untweak $(& $name 'tweaks' $id)" })
+    # The list that is printed first, then what the dry run goes through.
+    $listed = @([regex]::Matches($r.Output, '(?m)^  (uninstall|untweak) +(.+?)\s*$') | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)" })
+    $ran = @([regex]::Matches($r.Output, '(?m)would (uninstall|untweak): (.+?)\s*$') | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)" })
+    if (($listed -join '|') -cne ($want -join '|')) { throw "listed: $($listed -join '|')" }
+    if (($ran -join '|') -cne ($want -join '|')) { throw "ran: $($ran -join '|')" }
+    $true
+}
+
 $CheckGroup = 'core'
 Check 'built files carry no BOM' {
     # Get-Content strips a BOM, Invoke-RestMethod does not -- so this only ever

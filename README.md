@@ -427,6 +427,9 @@ variables instead:
 | `TOOLBOX_RESTORE_APPS` | `1` lets a restore also uninstall / reinstall apps |
 | `TOOLBOX_BASE` | another copy of the same release -- a URL, or a folder |
 
+With `uninstall`, an app goes before what it requires, in whatever order the ids
+are given.
+
 ```powershell
 # what is in here? (names only, instant - skips the install scan)
 $env:TOOLBOX_LIST='short'; irm https://tools.you.dev | iex
@@ -694,8 +697,10 @@ presets, and the build warns about presets pointing at ids that no longer exist.
 
 `"requires": ["winfsp"]` names apps (by id) that must be there first. Installing
 the app adds the missing ones in front of it; if one fails, the apps that need it
-are not attempted. Uninstalling a required app only warns. `build.ps1` fails on
-unknown ids, self references and cycles.
+are not attempted. Uninstalling a required app warns when an installed app needs
+it. When the plan uninstalls both and the app that needs it cannot be uninstalled,
+the required one is kept (see [The run](#the-run)). `build.ps1` fails on unknown
+ids, self references and cycles.
 
 `"fix": "install-wsl"` names a script (by id) that may help when the app fails to
 install. It is only offered, never run. `build.ps1` fails on an unknown one.
@@ -909,6 +914,11 @@ retry what failed, undo the tweaks of the run, copy an error (without your accou
 and PC name) and restart when something needs it. Toolbox never forces a restart:
 a program with unsaved work can hold it up. The result stays until **Close** or the
 next run. A run that did not begin keeps the plan and goes back to it.
+
+When an uninstall fails and the app is still there (or that cannot be told), the
+later uninstalls of everything it requires, directly or indirectly, are skipped,
+and the step says which app still needs it. **Retry** runs them again with the
+failed one, and a restore leaves them restorable.
 
 Closing the window during a run asks first: go on, or stop after the current step
 and close then. Signing out or shutting down Windows is not held up.

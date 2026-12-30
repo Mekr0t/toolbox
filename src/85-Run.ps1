@@ -66,6 +66,10 @@ function Get-StepWord {
         'cancelled' { (Get-Text 'Cancelled').ToLower() }
         'stopped'   { Get-Text 'interrupted' }
         'dry run'   { Get-Text 'trial run' }
+        'needed'    {
+            $by = @{ Kind = 'uninstall'; Id = $Step.NeededBy.id; Name = Get-ShownText $Step.NeededBy.name }
+            Get-Text '{0} was not uninstalled and still needs it' (Get-StepName $by)
+        }
     }
     (@((ConvertTo-Sentence (Get-Text 'skipped')), $why) | Where-Object { $_ }) -join ', '
 }

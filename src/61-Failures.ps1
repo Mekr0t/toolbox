@@ -402,7 +402,7 @@ function New-RunStep {
     param([string] $Kind, $Item)
     [hashtable]::Synchronized(@{
         Kind = $Kind; Id = [string]$Item.id; Name = [string]$Item.name; Status = 'pending'; Reason = ''
-        Started = $null; Seconds = $null; Failure = $null; Restart = $false; Retries = 0
+        Started = $null; Seconds = $null; Failure = $null; Restart = $false; Retries = 0; NeededBy = $null
     })
 }
 
@@ -414,8 +414,9 @@ function Start-RunStep {
 
 function Complete-RunStep {
     # The status last: whoever sees it finds the rest in place.
-    param([hashtable] $Step, [string] $Status, [string] $Reason, $Seconds, $Failure)
+    param([hashtable] $Step, [string] $Status, [string] $Reason, $Seconds, $Failure, $NeededBy)
     $Step.Reason = $Reason
+    $Step.NeededBy = $NeededBy
     $Step.Seconds = $Seconds
     $Step.Failure = $Failure
     $Step.Status = $Status
@@ -459,7 +460,7 @@ function Get-RunSummary {
     } else {
         # A restore is restored again instead, as Get-RetryActions has it.
         if ($all.Kind -notcontains 'revert') {
-            $sum.RetryCount = @($all | Where-Object { $_.Kind -ne 'point' -and ($_.Status -eq 'failed' -or $_.Reason -in 'cancelled', 'stopped') }).Count
+            $sum.RetryCount = @($all | Where-Object { $_.Kind -ne 'point' -and ($_.Status -eq 'failed' -or $_.Reason -in 'cancelled', 'stopped', 'needed') }).Count
         }
         if (@($all | Where-Object { $_.Reason -eq 'cancelled' }).Count) { $state = 'cancelled' }
         elseif (@($all | Where-Object { $_.Reason -eq 'stopped' }).Count) { $state = 'interrupted' }

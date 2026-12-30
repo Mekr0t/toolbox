@@ -548,6 +548,30 @@ Check 'window-run: the keyboard goes along, but is never taken from another page
     } finally { $hidden.Source.Dispose() }
 }
 
+Check 'window-run: a kept app says who still needs it, in both languages' {
+    $Toolbox = New-PlanSandbox
+    . $RunMocks
+    $window = New-ListWindow
+    Start-GuiPlan -Parameters @{ Plan = @() }
+    $Sync.Steps = @(New-LiveSteps 'uninstall:gamma', 'uninstall:delta')
+    $name = Get-StepName $Sync.Steps[0]
+    Set-StepEnd $Sync.Steps[0] 'failed' 1 @{ error = 'x' }
+    Complete-RunStep $Sync.Steps[1] 'skipped' 'needed' 0 $null @{ id = 'gamma'; name = 'Gamma from the file' }
+    [void](New-StepOperation 'failed')
+    Stop-FakeRun 'Done (1 failed)'
+    $word = { @($Ui.Run.Rows | Where-Object { $_.Step.Id -eq 'delta' })[0].Word.Text }
+    Assert-Text (& $word) "Skipped, $name was not uninstalled and still needs it"
+    Set-WindowLanguage 'sk'
+    try {
+        $name = Get-StepName $Sync.Steps[0]
+        Assert-Text (& $word) ("Presko$([char]0x10D)en$([char]0xE9), $name sa nepodarilo odin$([char]0x161)talova$([char]0x165) a st$([char]0xE1)le to potrebuje")
+    } finally { Set-WindowLanguage 'en' }
+    # Not in the catalog: the name from the history, without what could disguise it.
+    $Sync.Steps[1].NeededBy = @{ id = 'gone'; name = "Old$([char]0x202E)App" }
+    Assert-Text (Get-StepWord $Sync.Steps[1] 'skipped') 'Skipped, Old App was not uninstalled and still needs it'
+    $true
+}
+
 Check 'window-run: every cause and advice has a Slovak text' {
     $Toolbox = New-ShownWindow
     Set-TextLanguage 'sk'
